@@ -397,4 +397,16 @@ interface TraktApi {
         @Header("Authorization") authorization: String,
         @Body body: TraktListItemsMutationRequestDto
     ): Response<TraktListItemsMutationResponseDto>
+
+    @POST("users/hidden/progress_watched")
+    suspend fun hideFromProgress(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktListItemsMutationRequestDto
+    ): Response<okhttp3.ResponseBody>
+
+    @POST("users/hidden/progress_watched/remove")
+    suspend fun unhideFromProgress(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktListItemsMutationRequestDto
+    ): Response<okhttp3.ResponseBody>
 }

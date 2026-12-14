@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_status_all">All</string>
+    <string name="library_status_lists">Lists</string>
+    <string name="library_status_planning">Planning to Watch</string>
+    <string name="library_move_to">Move to…</string>
+    <string name="library_search_placeholder">Search library…</string>
+    <string name="library_item_count">%1$d items</string>
+    <string name="library_layout_grid">Grid</string>
+    <string name="library_layout_list">List</string>
+    <string name="library_options_hint">Press OK to open • Hold OK for options</string>
+    <string name="library_section_empty">Nothing here yet</string>
+    <string name="library_section_empty_hint">Hold OK on a title and choose Move to…</string>
+</resources>

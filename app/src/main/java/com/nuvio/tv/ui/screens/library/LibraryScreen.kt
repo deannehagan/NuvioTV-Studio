@@ -95,6 +95,7 @@ import com.nuvio.tv.core.cloud.CloudLibraryPlaybackInfo
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.PosterShape
+import com.nuvio.tv.domain.model.watchStatusKey
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.ui.components.EmptyScreenState
 import com.nuvio.tv.ui.components.GridContentCard
@@ -304,7 +305,9 @@ fun LibraryScreen(
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(
-            minSize = if (globalLandscape) posterCardStyle.height else posterCardStyle.width
+            // Saved titles sit on panels, which are wider than the poster inside them.
+            minSize = (if (globalLandscape) posterCardStyle.height else posterCardStyle.width) +
+                (if (viewMode == LibraryViewMode.Saved) NuvioTheme.spacing.lg else 0.dp)
         ),
         state = gridState,
         modifier = Modifier
@@ -401,6 +404,18 @@ fun LibraryScreen(
 
         if (viewMode == LibraryViewMode.Saved) {
             item(span = { GridItemSpan(maxLineSpan) }) {
+                LibraryStatusRow(
+                    selected = uiState.selectedStatus,
+                    counts = uiState.statusCounts,
+                    allLabel = stringResource(
+                        if (uiState.sourceMode == LibrarySourceMode.LOCAL) R.string.library_status_all
+                        else R.string.library_status_lists
+                    ),
+                    onSelected = viewModel::onSelectStatus
+                )
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 LibrarySelectorsRow(
                     sourceMode = uiState.sourceMode,
                     listTabs = uiState.listTabs,
@@ -447,6 +462,33 @@ fun LibraryScreen(
                 )
             }
 
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                LibrarySearchRow(
+                    query = uiState.searchQuery,
+                    onQueryChange = viewModel::onSearchQueryChange,
+                    placeholder = stringResource(R.string.library_search_placeholder)
+                ) {
+                    Text(
+                        text = stringResource(R.string.library_item_count, uiState.visibleItems.size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NuvioTheme.colors.TextSecondary
+                    )
+                    Button(
+                        onClick = viewModel::onToggleLayout,
+                        colors = ButtonDefaults.colors(
+                            containerColor = NuvioTheme.colors.BackgroundCard,
+                            contentColor = NuvioTheme.colors.TextPrimary
+                        )
+                    ) {
+                        Text(
+                            stringResource(
+                                if (uiState.listLayout) R.string.library_layout_grid else R.string.library_layout_list
+                            )
+                        )
+                    }
+                }
+            }
+
             if (uiState.listManagement != null && uiState.isTrackingAuthenticated) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     LibraryActionsRow(
@@ -461,12 +503,15 @@ fun LibraryScreen(
 
             if (uiState.visibleItems.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
+                    val filtered = uiState.selectedStatus != null || uiState.searchQuery.isNotBlank()
                     val title = when {
+                        filtered -> stringResource(R.string.library_section_empty)
                         uiState.sourceMode == LibrarySourceMode.TRAKT && !uiState.isTrackingAuthenticated -> stringResource(R.string.library_empty_trakt_not_auth_title)
                         uiState.sourceMode == LibrarySourceMode.SIMKL && !uiState.isTrackingAuthenticated -> stringResource(R.string.library_empty_simkl_not_auth_title)
                         else -> stringResource(R.string.library_empty_title)
                     }
                     val subtitle = when {
+                        filtered -> stringResource(R.string.library_section_empty_hint)
                         uiState.sourceMode == LibrarySourceMode.TRAKT && !uiState.isTrackingAuthenticated -> stringResource(R.string.library_empty_trakt_not_auth_subtitle)
                         uiState.sourceMode == LibrarySourceMode.SIMKL && !uiState.isTrackingAuthenticated -> stringResource(R.string.library_empty_simkl_not_auth_subtitle)
                         uiState.sourceMode == LibrarySourceMode.TRAKT || uiState.sourceMode == LibrarySourceMode.MDBLIST -> stringResource(R.string.library_empty_trakt_hint)
@@ -483,34 +528,72 @@ fun LibraryScreen(
                 }
             }
 
-            items(uiState.visibleItems, key = { "${it.type}:${it.id}" }) { item ->
+            items(
+                items = uiState.visibleItems,
+                key = { "${it.type}:${it.id}" },
+                span = { if (uiState.listLayout) GridItemSpan(maxLineSpan) else GridItemSpan(1) }
+            ) { item ->
                 val focusKey = "${item.type}:${item.id}"
                 val isSeries = item.type.equals("series", ignoreCase = true) || item.type.equals("tv", ignoreCase = true)
                 val previewForLongPress = remember(item) {
                     item.toMetaPreview().copy(posterShape = PosterShape.POSTER)
                 }
-                GridContentCard(
-                    item = previewForLongPress,
-                    posterCardStyle = posterCardStyle,
-                    isWatched = if (isSeries) item.id in watchedSeriesIds else item.id in watchedMovieIds,
-                    isInLibrary = false,
-                    focusRequester = posterFocusRequesters[focusKey],
-                    showLabel = true,
-                    onFocused = {
-                        lastFocusedPosterKey = focusKey
-                        viewModel.prefetchMetaOnFocus(item.id, item.type)
-                    },
-                    onClick = {
-                        lastFocusedPosterKey = focusKey
-                        val backdrop = viewModel.getCachedBackdrop(item.id, item.type)
-                        HeroBackdropState.update(backdrop)
-                        onNavigateToDetail(item.id, item.type, item.addonBaseUrl)
-                    },
-                    onLongPress = {
-                        lastFocusedPosterKey = focusKey
-                        viewModel.posterOptions.show(previewForLongPress, item.addonBaseUrl)
+                val status = uiState.statusByKey[watchStatusKey(item.id, item.type)]
+                val onFocused = {
+                    lastFocusedPosterKey = focusKey
+                    viewModel.prefetchMetaOnFocus(item.id, item.type)
+                }
+                val onOpen = {
+                    lastFocusedPosterKey = focusKey
+                    val backdrop = viewModel.getCachedBackdrop(item.id, item.type)
+                    HeroBackdropState.update(backdrop)
+                    onNavigateToDetail(item.id, item.type, item.addonBaseUrl)
+                }
+                val onOptions = {
+                    lastFocusedPosterKey = focusKey
+                    viewModel.posterOptions.show(previewForLongPress, item.addonBaseUrl)
+                }
+                if (uiState.listLayout) {
+                    LibraryListRow(
+                        entry = item,
+                        status = status,
+                        focusRequester = posterFocusRequesters[focusKey],
+                        onFocused = onFocused,
+                        onClick = onOpen,
+                        onLongPress = onOptions
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .background(NuvioTheme.colors.BackgroundCard, RoundedCornerShape(NuvioTheme.radii.md))
+                            .padding(NuvioTheme.spacing.sm),
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                    ) {
+                        GridContentCard(
+                            item = previewForLongPress,
+                            posterCardStyle = posterCardStyle,
+                            isWatched = if (isSeries) item.id in watchedSeriesIds else item.id in watchedMovieIds,
+                            isInLibrary = false,
+                            focusRequester = posterFocusRequesters[focusKey],
+                            showLabel = false,
+                            onFocused = onFocused,
+                            onClick = onOpen,
+                            onLongPress = onOptions
+                        )
+                        LibraryCardCaption(entry = item, status = status, modifier = Modifier.fillMaxWidth())
                     }
-                )
+                }
+            }
+
+            if (uiState.visibleItems.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = stringResource(R.string.library_options_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NuvioTheme.colors.TextTertiary
+                    )
+                }
             }
         } else if (viewMode == LibraryViewMode.Servers) {
             libraryServerContent(
@@ -558,9 +641,10 @@ fun LibraryScreen(
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                CloudLibrarySearchRow(
+                LibrarySearchRow(
                     query = uiState.cloudSearchQuery,
-                    onQueryChange = viewModel::onCloudSearchQueryChange
+                    onQueryChange = viewModel::onCloudSearchQueryChange,
+                    placeholder = stringResource(R.string.cloud_library_search_label)
                 )
             }
 
@@ -844,9 +928,11 @@ private fun CloudLibraryItemType.localizedLabel(): String =
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun CloudLibrarySearchRow(
+private fun LibrarySearchRow(
     query: String,
-    onQueryChange: (String) -> Unit
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    trailing: @Composable () -> Unit = {}
 ) {
     var editing by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -937,7 +1023,7 @@ private fun CloudLibrarySearchRow(
                 decorationBox = { innerTextField ->
                     if (query.isEmpty()) {
                         Text(
-                            text = stringResource(R.string.cloud_library_search_label),
+                            text = placeholder,
                             style = MaterialTheme.typography.bodyMedium,
                             color = NuvioTheme.colors.TextTertiary
                         )
@@ -961,6 +1047,8 @@ private fun CloudLibrarySearchRow(
                 Text(stringResource(R.string.cloud_library_search_clear))
             }
         }
+
+        trailing()
     }
 }
 

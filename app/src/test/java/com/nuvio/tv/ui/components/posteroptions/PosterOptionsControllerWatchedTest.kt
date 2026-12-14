@@ -115,7 +115,8 @@ class PosterOptionsControllerWatchedTest {
             watchProgressRepository = watchProgressRepository,
             metaRepository = mockk<MetaRepository>(relaxed = true),
             watchedSeriesStateHolder = watchedSeriesStateHolder,
-            tmdbService = mockk<TmdbService>(relaxed = true)
+            tmdbService = mockk<TmdbService>(relaxed = true),
+            watchStatus = mockk<com.nuvio.tv.core.tracking.WatchStatusCoordinator>(relaxed = true)
         )
     }
 

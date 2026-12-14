@@ -107,7 +107,7 @@ class PosterOptionsControllerSeriesRollbackTest {
             every { membershipListTabs } returns flowOf(emptyList())
             every { isInLibrary(any(), any()) } returns flowOf(false)
         }
-        val controller = PosterOptionsController(mockk(relaxed = true), libraryRepository, mockk(relaxed = true), metaRepository, holder, mockk(relaxed = true))
+        val controller = PosterOptionsController(mockk(relaxed = true), libraryRepository, mockk(relaxed = true), metaRepository, holder, mockk(relaxed = true), mockk<com.nuvio.tv.core.tracking.WatchStatusCoordinator>(relaxed = true))
         val screenScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         controller.bind(screenScope)
         controller.show(MetaPreview("tt_x", ContentType.SERIES, "series", "Show", null, PosterShape.POSTER, null, null, null, null, null, emptyList()), null)

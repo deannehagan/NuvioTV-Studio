@@ -68,7 +68,13 @@ internal class LibraryViewModelTestFixture(sorter: TrackingLibrarySorter? = null
         },
         authManager = mockk<AuthManager> { every { authState } returns MutableStateFlow(AuthState.SignedOut) },
         trackingProviderRegistry = TrackingLibraryProviderRegistry(setOf(provider)),
-        watchProgressRepository = mockk<WatchProgressRepository> { every { observeWatchedMovieIds() } returns flowOf(emptySet()) },
+        watchProgressRepository = mockk<WatchProgressRepository> {
+            every { observeWatchedMovieIds() } returns flowOf(emptySet())
+            every { allProgress } returns flowOf(emptyList())
+        },
+        watchStatus = mockk<com.nuvio.tv.core.tracking.WatchStatusCoordinator>(relaxed = true) {
+            every { records } returns flowOf(emptyMap())
+        },
         watchedSeriesStateHolder = mockk<WatchedSeriesStateHolder> { every { fullyWatchedSeriesIds } returns MutableStateFlow(emptySet()) },
         profileManager = mockk<ProfileManager> { every { activeProfileId } returns profile },
         posterOptions = mockk(relaxed = true), context = mockk(relaxed = true)

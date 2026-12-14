@@ -47,7 +47,8 @@ class PosterOptionsController @Inject constructor(
     private val watchProgressRepository: WatchProgressRepository,
     private val metaRepository: MetaRepository,
     private val watchedSeriesStateHolder: WatchedSeriesStateHolder,
-    private val tmdbService: TmdbService
+    private val tmdbService: TmdbService,
+    private val watchStatus: com.nuvio.tv.core.tracking.WatchStatusCoordinator
 ) {
     private val _state = MutableStateFlow(PosterOptionsState())
     val state: StateFlow<PosterOptionsState> = _state.asStateFlow()
@@ -153,8 +154,13 @@ class PosterOptionsController @Inject constructor(
                 }.getOrDefault(false)
             }
 
+            val status = runCatching {
+                watchStatus.records.first()[com.nuvio.tv.domain.model.watchStatusKey(canonical.id, canonical.apiType)]?.status
+            }.getOrNull()
+
             _state.update { current ->
                 current.copy(
+                    status = status,
                     target = canonical,
                     originalItemId = item.id,
                     addonBaseUrl = addonBaseUrl.orEmpty(),
@@ -213,6 +219,32 @@ class PosterOptionsController @Inject constructor(
                 Log.w(TAG, "Failed to toggle library for ${canonical.id}: ${error.message}")
             }
             _state.update { it.copy(isLibraryPending = false) }
+        }
+    }
+
+    /** Puts the title in a library section. */
+    fun moveTo(status: com.nuvio.tv.domain.model.WatchStatus) {
+        val state = _state.value
+        if (state.target == null) return
+        val scope = this.scope ?: return
+        scope.launch {
+            val canonical = ensureCanonical() ?: return@launch
+            val input = canonical.toLibraryEntryInput(state.addonBaseUrl.takeIf { it.isNotBlank() })
+            runCatching {
+                // Planning to Watch is the watchlist, so the title is saved as well.
+                if (status == com.nuvio.tv.domain.model.WatchStatus.PLANNING && !state.isInLibrary) {
+                    libraryRepository.toggleDefault(input)
+                }
+                watchStatus.move(input, status)
+                // A film marked Completed is also marked watched. A series is left to its episodes.
+                if (status == com.nuvio.tv.domain.model.WatchStatus.COMPLETED && !state.isWatched &&
+                    !isSeriesLikeType(canonical.apiType)
+                ) {
+                    watchProgressRepository.markAsCompleted(buildCompletedMovieProgress(canonical))
+                }
+            }.onFailure { error ->
+                Log.w(TAG, "Failed to move ${canonical.id}: ${error.message}")
+            }
         }
     }
 

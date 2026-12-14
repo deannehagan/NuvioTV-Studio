@@ -16,6 +16,11 @@ import androidx.compose.material3.Divider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.nuvio.tv.domain.model.WatchStatus
+import com.nuvio.tv.ui.util.labelRes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -59,12 +64,20 @@ fun PosterOptionsDialog(
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
     onToggleLibrary: () -> Unit,
-    onToggleWatched: () -> Unit
+    onToggleWatched: () -> Unit,
+    status: WatchStatus? = null,
+    onMoveTo: ((WatchStatus) -> Unit)? = null
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         primaryFocusRequester.requestFocus()
+    }
+
+    var choosingSection by remember { mutableStateOf(false) }
+    if (choosingSection && onMoveTo != null) {
+        MoveToSectionDialog(title = title, current = status, onMoveTo = onMoveTo, onDismiss = { choosingSection = false })
+        return
     }
 
     NuvioDialog(
@@ -107,6 +120,19 @@ fun PosterOptionsDialog(
             )
         }
 
+        if (onMoveTo != null) {
+            Button(
+                onClick = { choosingSection = true },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    contentColor = NuvioTheme.colors.TextPrimary
+                )
+            ) {
+                Text(stringResource(R.string.library_move_to))
+            }
+        }
+
         Button(
             onClick = onToggleWatched,
             enabled = !isWatchedPending,
@@ -123,6 +149,36 @@ fun PosterOptionsDialog(
                     stringResource(R.string.hero_mark_watched)
                 }
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun MoveToSectionDialog(
+    title: String,
+    current: WatchStatus?,
+    onMoveTo: (WatchStatus) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    NuvioDialog(onDismiss = onDismiss, title = title, subtitle = stringResource(R.string.library_move_to)) {
+        WatchStatus.entries.forEachIndexed { index, status ->
+            Button(
+                onClick = { onMoveTo(status) },
+                modifier = if (index == 0) Modifier.fillMaxWidth().focusRequester(focusRequester) else Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    contentColor = NuvioTheme.colors.TextPrimary
+                )
+            ) {
+                Text(stringResource(status.labelRes), modifier = Modifier.weight(1f))
+                if (status == current) {
+                    Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
         }
     }
 }
@@ -240,6 +296,11 @@ fun PosterOptionsHost(
             showManageLists = state.librarySourceMode != LibrarySourceMode.LOCAL,
             isWatched = state.isWatched,
             isWatchedPending = state.isWatchedPending,
+            status = state.status,
+            onMoveTo = { status ->
+                controller.moveTo(status)
+                controller.dismiss()
+            },
             onDismiss = { controller.dismiss() },
             onDetails = {
                 onNavigateToDetail(target.id, target.apiType, state.addonBaseUrl)

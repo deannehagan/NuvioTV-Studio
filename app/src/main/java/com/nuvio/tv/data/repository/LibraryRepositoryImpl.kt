@@ -63,6 +63,7 @@ class LibraryRepositoryImpl @Inject constructor(
     private val trackingProviders: TrackingLibraryProviderRegistry,
     private val profileManager: ProfileManager,
     private val addonEventDispatcher: AddonEventDispatcher,
+    private val watchStatus: dagger.Lazy<com.nuvio.tv.core.tracking.WatchStatusCoordinator>,
 ) : LibraryRepository {
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -225,6 +226,8 @@ class LibraryRepositoryImpl @Inject constructor(
                 changes = changes,
                 destructiveRemovalConfirmed = provider.providerId in confirmedRemovalProviders
             )
+            // Saving or removing starts the title's section over.
+            watchStatus.get().forget(item.itemId, item.itemType)
             return TrackingMembershipApplyResult()
         }
 
@@ -246,6 +249,7 @@ class LibraryRepositoryImpl @Inject constructor(
                 profileId = profileId
             )
         }
+        watchStatus.get().forget(item.itemId, item.itemType)
         triggerRemoteSync(profileId)
         return TrackingMembershipApplyResult()
     }
@@ -331,6 +335,7 @@ class LibraryRepositoryImpl @Inject constructor(
             profileId = profileId
         )
         if (localDesired != currentlyInLocal) {
+            watchStatus.get().forget(item.itemId, item.itemType)
             if (localDesired) {
                 libraryPreferences.addItem(
                     item = item.toSavedLibraryItem(),
@@ -351,6 +356,9 @@ class LibraryRepositoryImpl @Inject constructor(
             providerChanges = providerChanges,
             confirmedRemovalProviders = confirmedRemovalProviders
         )
+        if (providerChanges.isNotEmpty() && desired.values.none { it }) {
+            watchStatus.get().forget(item.itemId, item.itemType)
+        }
         if (failures.isNotEmpty()) {
             throw TrackingMembershipMutationException(failures)
         }

@@ -28,6 +28,13 @@ import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.LibraryEntry
+import com.nuvio.tv.domain.model.WatchStatus
+import com.nuvio.tv.domain.model.WatchStatusRecord
+import com.nuvio.tv.domain.model.resolveWatchStatus
+import com.nuvio.tv.domain.model.watchStatusKey
+import com.nuvio.tv.core.tracking.WatchStatusCoordinator
+import com.nuvio.tv.core.tracking.simklCanHold
+import com.nuvio.tv.core.tracking.simklWatchStatus
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.LibraryListPrivacy
@@ -154,7 +161,16 @@ data class LibraryUiState(
     val pendingOperation: Boolean = false,
     val customPosterUrlPattern: String = "",
     val customPosterEnabledScreens: Set<com.nuvio.tv.core.poster.CustomPosterScreen> =
-        com.nuvio.tv.core.poster.CustomPosterScreen.ALL
+        com.nuvio.tv.core.poster.CustomPosterScreen.ALL,
+    val statusRecords: Map<String, WatchStatusRecord> = emptyMap(),
+    val startedIds: Set<String> = emptySet(),
+    /** Section of every title the library knows, keyed by [watchStatusKey]. */
+    val statusByKey: Map<String, WatchStatus> = emptyMap(),
+    val statusCounts: Map<WatchStatus, Int> = emptyMap(),
+    /** Null shows the library as before: everything saved, or the selected list of a tracking service. */
+    val selectedStatus: WatchStatus? = null,
+    val searchQuery: String = "",
+    val listLayout: Boolean = false
 )
 
 @HiltViewModel
@@ -174,6 +190,7 @@ class LibraryViewModel @Inject constructor(
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
     private val profileManager: com.nuvio.tv.core.profile.ProfileManager,
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
+    private val watchStatus: WatchStatusCoordinator,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -202,6 +219,18 @@ class LibraryViewModel @Inject constructor(
             }
         }
         observeCloudLibrarySettings()
+        viewModelScope.launch {
+            watchStatus.records.collect { records ->
+                _uiState.update { it.copy(statusRecords = records).withVisibleItems() }
+            }
+        }
+        viewModelScope.launch {
+            watchProgressRepository.allProgress
+                .map { progress -> progress.mapTo(HashSet()) { it.contentId } as Set<String> }
+                .distinctUntilChanged()
+                .collect { ids -> _uiState.update { it.copy(startedIds = ids).withVisibleItems() } }
+        }
+        viewModelScope.launch { watchStatus.retryPending() }
         viewModelScope.launch {
             watchProgressRepository.observeWatchedMovieIds()
                 .collect { ids ->
@@ -258,12 +287,25 @@ class LibraryViewModel @Inject constructor(
 
     fun onSelectListTab(listKey: String) {
         _uiState.update { current ->
-            val updated = current.copy(selectedListKey = listKey)
+            // Picking a list goes back to browsing lists rather than a section.
+            val updated = current.copy(selectedListKey = listKey, selectedStatus = null)
             updated.withVisibleItems()
         }
         viewModelScope.launch {
             libraryPreferences.setLastSelectedList(listKey)
         }
+    }
+
+    fun onSelectStatus(status: WatchStatus?) {
+        _uiState.update { it.copy(selectedStatus = status).withVisibleItems() }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query).withVisibleItems() }
+    }
+
+    fun onToggleLayout() {
+        _uiState.update { it.copy(listLayout = !it.listLayout) }
     }
 
     fun onSelectGenre(key: String?) {
@@ -906,11 +948,32 @@ class LibraryViewModel @Inject constructor(
         releaseInfo?.let { YEAR_REGEX.find(it)?.value }
 
     private fun LibraryUiState.withVisibleItems(): LibraryUiState {
-        val listFiltered = if (sourceMode.providerId != null) {
-            val listKey = selectedListKey ?: ""
-            allItems.filter { entry -> entry.listKeys.contains(listKey) }
-        } else {
-            allItems
+        // Titles that left the saved list (finished, dropped) stay visible in their section.
+        val known = allItems.mapTo(HashSet()) { watchStatusKey(it.id, it.type) }
+        val everything = allItems + statusRecords.values.filter { it.key !in known }.map { it.toLibraryEntry() }
+        val statuses = everything.associate { entry ->
+            val key = watchStatusKey(entry.id, entry.type)
+            val record = statusRecords[key]
+            val isMovie = entry.type.equals("movie", ignoreCase = true)
+            key to resolveWatchStatus(
+                record = record?.status,
+                recordPending = record?.pendingProviders?.isNotEmpty() == true,
+                provider = simklWatchStatus(entry.listKeys),
+                providerCanHoldRecord = record != null && simklCanHold(record.status, entry.type),
+                watched = entry.id in (if (isMovie) watchedMovieIds else watchedSeriesIds),
+                started = entry.id in startedIds
+            )
+        }
+        val listFiltered = when {
+            selectedStatus != null -> everything.filter { statuses[watchStatusKey(it.id, it.type)] == selectedStatus }
+            sourceMode.providerId != null -> {
+                val listKey = selectedListKey ?: ""
+                allItems.filter { entry -> entry.listKeys.contains(listKey) }
+            }
+            else -> everything
+        }.let { entries ->
+            val query = searchQuery.trim()
+            if (query.isEmpty()) entries else entries.filter { it.name.contains(query, ignoreCase = true) }
         }
 
         // Step 2: Type filter
@@ -1049,6 +1112,8 @@ class LibraryViewModel @Inject constructor(
         val validYear = selectedYear?.takeIf { y -> yearOptions.any { it.key == y } }
 
         return copy(
+            statusByKey = statuses,
+            statusCounts = statuses.values.groupingBy { it }.eachCount(),
             visibleItems = sorted.withCustomPosterUrls(
                 com.nuvio.tv.core.poster.patternForScreen(customPosterUrlPattern, com.nuvio.tv.core.poster.CustomPosterScreen.LIBRARY, customPosterEnabledScreens)
             ),

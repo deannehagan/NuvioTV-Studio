@@ -13,6 +13,8 @@ data class PosterOptionsState(
     val originalItemId: String? = null,
     val addonBaseUrl: String = "",
     val isInLibrary: Boolean = false,
+    /** The library section chosen or reached for this title, when there is one. */
+    val status: com.nuvio.tv.domain.model.WatchStatus? = null,
     val isWatched: Boolean = false,
     val isLibraryPending: Boolean = false,
     val isWatchedPending: Boolean = false,

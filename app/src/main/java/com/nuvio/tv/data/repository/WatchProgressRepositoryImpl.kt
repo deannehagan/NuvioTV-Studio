@@ -148,6 +148,7 @@ class WatchProgressRepositoryImpl(
     private val serverWatched: ServerWatched,
     private val addonEventDispatcher: AddonEventDispatcher,
     syncDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    private val watchStatus: dagger.Lazy<com.nuvio.tv.core.tracking.WatchStatusCoordinator>? = null,
 ) : WatchProgressRepository {
     @Inject
     constructor(
@@ -166,6 +167,7 @@ class WatchProgressRepositoryImpl(
         mutationStore: WatchStateMutationStore,
         serverWatched: ServerWatched,
         addonEventDispatcher: AddonEventDispatcher,
+        watchStatus: dagger.Lazy<com.nuvio.tv.core.tracking.WatchStatusCoordinator>,
     ) : this(
         watchProgressPreferences = watchProgressPreferences,
         traktSettingsDataStore = traktSettingsDataStore,
@@ -182,7 +184,8 @@ class WatchProgressRepositoryImpl(
         mutationStore = mutationStore,
         serverWatched = serverWatched,
         addonEventDispatcher = addonEventDispatcher,
-        syncDispatcher = Dispatchers.IO
+        syncDispatcher = Dispatchers.IO,
+        watchStatus = watchStatus
     )
 
     companion object {
@@ -963,6 +966,7 @@ class WatchProgressRepositoryImpl(
             val watchedItem = progress.toWatchedItem()
             watchedItemsPreferences.markAsWatched(watchedItem, profileId = profileId)
             if (syncRemote) {
+                watchStatus?.get()?.onWatched(profileId, listOf(progress))
                 mutationStore.queueWatchedUpserts(listOf(watchedItem), profileId)
             }
             if (syncRemote && authManager.isAuthenticated) {
@@ -1006,6 +1010,7 @@ class WatchProgressRepositoryImpl(
         if (completedWatchedItems.isNotEmpty()) {
             watchedItemsPreferences.markAsWatchedBatch(completedWatchedItems, profileId = targetProfileId)
             if (syncRemote) {
+                watchStatus?.get()?.onWatched(targetProfileId, progressList.filter { it.isCompleted() })
                 mutationStore.queueWatchedUpserts(completedWatchedItems, targetProfileId)
             }
             if (syncRemote && authManager.isAuthenticated) {
@@ -1268,6 +1273,7 @@ class WatchProgressRepositoryImpl(
             pendingProviderMark = pendingProviderMark
         )
         mutationStore.queueWatchedUpserts(listOf(watchedItem), profileId)
+        watchStatus?.get()?.onWatched(profileId, listOf(completed))
         if (broadcastTrackingHistory) {
             broadcastHistoryAdd(profileId, listOf(completed.toTrackingHistoryItem(now)))
             syncServerWatched(listOf(completed.toServerWatchMark()), played = true, profileId = profileId)
@@ -1331,6 +1337,7 @@ class WatchProgressRepositoryImpl(
         val watchedItems = completedList.map { progress -> progress.toWatchedItem(watchedAt = now) }
         watchedItemsPreferences.markAsWatchedBatch(watchedItems, profileId = profileId)
         mutationStore.queueWatchedUpserts(watchedItems, profileId)
+        watchStatus?.get()?.onWatched(profileId, completedList)
         broadcastHistoryAdd(profileId, completedList.map { it.toTrackingHistoryItem(now) })
         syncServerWatched(completedList.map { it.toServerWatchMark() }, played = true, profileId = profileId)
         triggerRemoteSync(profileId = profileId)
@@ -1396,7 +1403,9 @@ class WatchProgressRepositoryImpl(
                     async {
                         runCatching { writer.addToHistory(profileId, items) }
                             .onFailure { error ->
+                                if (error is CancellationException) throw error
                                 Log.w(TAG, "Failed ${writer.providerId.storageId} history add", error)
+                                watchStatus?.get()?.queueHistory(profileId, writer.providerId, items)
                             }
                     }
                 }
@@ -1410,6 +1419,9 @@ class WatchProgressRepositoryImpl(
     ) {
         val items = items.filterNot { ServerItemRef.isServerId(it.catalog?.contentId) }
         if (items.isEmpty()) return
+        items.groupBy { it.catalog?.contentId }.forEach { (contentId, media) ->
+            if (contentId != null) watchStatus?.get()?.onUnwatched(profileId, contentId, media)
+        }
         val connectedIds = connectedProgressProviders().mapTo(mutableSetOf()) { it.providerId }
         supervisorScope {
             trackingHistoryWriters.writers()
