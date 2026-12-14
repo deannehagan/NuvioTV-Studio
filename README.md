@@ -16,6 +16,22 @@
 
 NuvioTV Studio is an unofficial fork of [NuvioTV](https://github.com/NuvioMedia/NuvioTV) with the additions below. The download links further down are for the official app, not this fork.
 
+### Screenshots
+
+Taken on the Android TV emulator with TMDB Enrichment turned on (Settings → Integrations → TMDB).
+
+| Library sections | Status on each title |
+| --- | --- |
+| ![Library with section filters](assets/screenshots/library.jpg) | ![Library cards labelled with their status](assets/screenshots/library-status.jpg) |
+
+| Move a title between sections | Cast with photos and character names |
+| --- | --- |
+| ![Move to menu](assets/screenshots/move-to.jpg) | ![Cast row on a title page](assets/screenshots/cast.jpg) |
+
+**Episodes an actor appears in**
+
+![Actor page listing the episodes for a focused series](assets/screenshots/actor-episodes.jpg)
+
 ### Player
 - Playback starts after a smaller buffer, and next-episode sources are preloaded by default.
 - A gradient pause screen and side drawers for audio and subtitles replace the full-screen overlays, with a refined control bar.
