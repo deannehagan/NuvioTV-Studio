@@ -18,6 +18,7 @@ internal object AutoSyncPreferences {
     private const val KEY_ENABLED = "automatic_subtitle_sync_enabled"
     private const val KEY_AGGRESSIVE_MODE = "automatic_subtitle_sync_aggressive_mode"
     private const val KEY_SYNC_TOLERANCE_MS = "automatic_subtitle_sync_tolerance_ms"
+    private const val KEY_STATUS_PILL = "automatic_subtitle_sync_status_pill"
 
     private val lock = Any()
     @Volatile private var initialized = false
@@ -41,6 +42,10 @@ internal object AutoSyncPreferences {
     private val _syncToleranceMs = MutableStateFlow(DEFAULT_SYNC_TOLERANCE_MS)
     val syncToleranceMs: StateFlow<Int> = _syncToleranceMs.asStateFlow()
 
+    /** The small "syncing / synced" notification at the top of the player. On by default. */
+    private val _statusPill = MutableStateFlow(true)
+    val statusPill: StateFlow<Boolean> = _statusPill.asStateFlow()
+
     fun ensureLoaded(context: Context) {
         if (initialized) return
         synchronized(lock) {
@@ -51,6 +56,7 @@ internal object AutoSyncPreferences {
             _aggressiveMode.value = prefs.getBoolean(KEY_AGGRESSIVE_MODE, true)
             _syncToleranceMs.value = prefs.getInt(KEY_SYNC_TOLERANCE_MS, DEFAULT_SYNC_TOLERANCE_MS)
                 .takeIf { it in syncToleranceOptionsMs } ?: DEFAULT_SYNC_TOLERANCE_MS
+            _statusPill.value = prefs.getBoolean(KEY_STATUS_PILL, true)
             initialized = true
         }
     }
@@ -80,6 +86,16 @@ internal object AutoSyncPreferences {
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, enabled)
+            .apply()
+    }
+
+    fun setStatusPill(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        _statusPill.value = enabled
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_STATUS_PILL, enabled)
             .apply()
     }
 

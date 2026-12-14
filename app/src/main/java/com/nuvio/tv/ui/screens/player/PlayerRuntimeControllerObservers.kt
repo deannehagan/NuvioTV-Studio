@@ -141,11 +141,11 @@ internal fun PlayerRuntimeController.fetchAddonSubtitles() {
         try {
             val subtitles = fetchAddonSubtitlesNow(
                 onSubtitlesEmitted = { currentList ->
-                    com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback.offerSubtitles(this@fetchAddonSubtitles, currentList)
+                    com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback.offerSubtitles(this@fetchAddonSubtitles, currentList) // Nuvio RS hook: audio sync references
                     _uiState.update { it.copy(addonSubtitles = currentList) }
                 }
             )
-            com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback.offerSubtitles(this@fetchAddonSubtitles, subtitles)
+            com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback.offerSubtitles(this@fetchAddonSubtitles, subtitles) // Nuvio RS hook: audio sync references
             val visibleSubtitles = filterToVisibleAddonSubtitles(subtitles)
             Log.d(PlayerRuntimeController.TAG, "fetchAddonSubtitles done: ${subtitles.size} subs, visible=${visibleSubtitles.size}, persistedPref=${persistedTrackPreference?.subtitle?.javaClass?.simpleName}")
             _uiState.update {
@@ -996,6 +996,7 @@ internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: Stri
         ?: _exoPlayer?.playerError?.toDisplayMessage(context)
         ?: return
     if (returnToFeatureAfterExtraFailure(displayMessage)) return
+    if (autoSourceRecovery?.failDefinitively(displayMessage) == true) return
     if (tryNextStream(displayMessage)) return
     cancelFirstFrameWatchdog()
     cancelStallWatchdog()
@@ -1028,6 +1029,7 @@ internal fun PlayerRuntimeController.scheduleDeferredPlayerReinitialize(
     clearResumeProgress: Boolean = false
 ) {
     cancelFirstFrameWatchdog()
+    cancelTunnelAvSyncWatchdog() // Nuvio RS hook: Arc formats
     cancelStallWatchdog()
     if (clearResumeProgress) {
         pendingResumeProgress = null
@@ -1045,9 +1047,11 @@ internal fun PlayerRuntimeController.scheduleDeferredPlayerReinitialize(
             releasePlayer(flushPlaybackState = true, keepTorrentStream = true)
             reinitializeCurrentStream()
         }.onFailure { e ->
+            val message = e.toDisplayMessage(context)
+            if (autoSourceRecovery?.failDefinitively(message) == true) return@onFailure
             _uiState.update {
                 it.copy(
-                    error = e.toDisplayMessage(context),
+                    error = message,
                     showLoadingOverlay = false,
                     showPauseOverlay = false
                 )

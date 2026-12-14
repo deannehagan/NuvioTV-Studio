@@ -3658,4 +3658,17 @@
         <item quantity="one">%d clip</item>
         <item quantity="other">%d clip</item>
     </plurals>
+    <string name="settings_content_discovery_addons_subtitle">Quản lý tiện ích, thứ tự danh mục và bộ sưu tập</string>
+    <string name="subtitle_no_addon">Không có phụ đề từ tiện ích</string>
+    <string name="playback_net_http2">Bật HTTP/2</string>
+    <string name="playback_net_http2_sub">Bật giao thức HTTP/2 cho các kết nối mạng, cho phép dồn nhiều yêu cầu và rút ngắn thời gian bắt tay.</string>
+    <string name="playback_chapters_label">Chương</string>
+    <string name="library_type_items">mục</string>
+    <string name="library_empty_local_title">Chưa có %1$s</string>
+    <string name="library_empty_trakt_title">Chưa có %1$s trong danh sách này</string>
+    <string name="library_empty_local_subtitle">Bắt đầu lưu mục yêu thích để xem ở đây</string>
+    <string name="library_empty_trakt_subtitle">Sử dụng + trong chi tiết để thêm vào danh sách theo dõi hoặc danh sách</string>
+    <string name="library_empty_simkl_title">Không có %1$s trong trạng thái này</string>
+    <string name="library_empty_simkl_subtitle">Sử dụng + trong chi tiết để thêm mục vào trạng thái Simkl</string>
+    <string name="autosync_toast_no_fit">Đồng bộ thất bại: Phụ đề không khớp với bản video này.</string>
 </resources>

@@ -223,6 +223,21 @@ object DoviBridge {
     @Volatile
     var rpuOutBuffer = ByteArray(4096)
 
+    /** Static HDR mastering metadata of an RPU (ported from NuvioTV-Reshaped). */
+    data class RpuStaticMetadata(
+        val sourceMinPq: Int,
+        val sourceMaxPq: Int,
+        val maxCll: Int?,
+        val maxFall: Int?
+    )
+
+    fun getRpuStaticMetadata(sample: ByteArray, offset: Int, len: Int): RpuStaticMetadata? {
+        if (!isAvailable() || len <= 0) return null
+        val v = runCatching { nativeGetRpuStaticMetadata(sample, offset, len) }.getOrNull() ?: return null
+        if (v.size < 6) return null
+        return RpuStaticMetadata(v[0], v[1], v[4].takeIf { it >= 0 }, v[5].takeIf { it >= 0 })
+    }
+
     /**
      * Converts a DV7 RPU NAL to DV8.1 into [rpuOutBuffer] with no per-call JVM allocation.
      *
@@ -428,6 +443,8 @@ object DoviBridge {
         mode: Int,
         zeroLevel5: Boolean
     ): ByteArray?
+
+    private external fun nativeGetRpuStaticMetadata(sample: ByteArray, offset: Int, length: Int): IntArray?
 
     @JvmStatic
     private external fun nativeConvertDv7RpuToDv81NonAllocating(

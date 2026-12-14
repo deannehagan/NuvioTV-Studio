@@ -83,6 +83,7 @@ internal fun PlayerRuntimeController.attachMpvView(view: NuvioMpvSurfaceView?) {
         }
         if (tryNextStream(detailedError)) return@onFailure
         cancelNextEpisodeAutoPlayOnFatalError()
+        if (autoSourceRecovery?.failDefinitively(detailedError) == true) return@onFailure
         _uiState.update { state ->
             state.copy(
                 error = detailedError,
@@ -218,6 +219,7 @@ internal fun PlayerRuntimeController.initializeMpvPlayer(
         }
         if (tryNextStream(detailedError)) return@onFailure
         cancelNextEpisodeAutoPlayOnFatalError()
+        if (autoSourceRecovery?.failDefinitively(detailedError) == true) return@onFailure
         _uiState.update {
             it.copy(
                 error = detailedError,
@@ -251,6 +253,7 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
         }
     }
     // Mark we're in background so onPlayerError can defer recovery to onResume.
+    autoSourceRecovery?.cancel()
     isInBackground = true
 
     // Release the session while backgrounded so Bluetooth controls cannot resume playback.

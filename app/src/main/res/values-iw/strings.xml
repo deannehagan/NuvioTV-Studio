@@ -3622,4 +3622,17 @@
         <item quantity="two">שני קטעים</item>
         <item quantity="other">%d קטעים</item>
     </plurals>
+    <string name="settings_content_discovery_addons_subtitle">ניהול תוספים, סדר קטלוג ואוספים</string>
+    <string name="subtitle_no_addon">אין כתוביות תוסף זמינות</string>
+    <string name="playback_net_http2">הפעלת HTTP/2</string>
+    <string name="playback_net_http2_sub">הפעלת פרוטוקול HTTP/2 עבור חיבורי רשת, המאפשר ריבוב בקשות וזמני handshake מהירים יותר.</string>
+    <string name="playback_chapters_label">מקטעים</string>
+    <string name="library_type_items">פריטים</string>
+    <string name="library_empty_local_title">אין עדיין פריטים ב\"%1$s\"</string>
+    <string name="library_empty_trakt_title">אין %1$s ברשימה זו</string>
+    <string name="library_empty_local_subtitle">אפשר להתחיל לשמור מועדפים כדי לראותם כאן</string>
+    <string name="library_empty_trakt_subtitle">שימוש ב-+ בפרטים להוספת פריטים לרשימת צפייה</string>
+    <string name="library_empty_simkl_title">אין %1$s בסטטוס זה</string>
+    <string name="library_empty_simkl_subtitle">יש ללחוץ על + בפרטים כדי להוסיף פריטים לסטטוס Simkl</string>
+    <string name="autosync_toast_no_fit">הסנכרון נכשל: הכתוביות האלה אינן תואמות לגרסה הזו של הסרטון.</string>
 </resources>

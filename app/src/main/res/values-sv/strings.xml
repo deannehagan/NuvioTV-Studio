@@ -4329,4 +4329,11 @@
     <string name="usenet_stats_first_byte">Första byte</string>
     <string name="usenet_stats_sessions">Sessioner</string>
     <string name="usenet_stats_sessions_failed">%1$d (%2$d kunde inte öppnas)</string>
+    <string name="settings_content_discovery_addons_subtitle">Hantera tillägg, katalogordning och samlingar</string>
+    <string name="subtitle_no_addon">Inga tilläggsundertexter tillgängliga</string>
+    <string name="library_type_items">objekt</string>
+    <string name="library_empty_local_title">Inga %1$s ännu</string>
+    <string name="library_empty_trakt_title">Inga %1$s i denna lista</string>
+    <string name="library_empty_local_subtitle">Börja spara dina favoriter för att se dem här</string>
+    <string name="library_empty_trakt_subtitle">Använd + i detaljer för att lägga till objekt i bevakningslistan eller listor</string>
 </resources>

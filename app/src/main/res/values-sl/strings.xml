@@ -2163,4 +2163,11 @@
     <string name="trakt_comments_error_request_failed">Zahteva za komentarje Trakt ni uspela</string>
     <string name="trakt_library_error_fetch_list_items">Pridobivanje elementov seznama ni uspelo</string>
 
+    <string name="subtitle_no_addon">Podnapisi iz dodatkov niso na voljo</string>
+    <string name="library_empty_local_title">Še ni %1$s</string>
+    <string name="library_empty_trakt_title">V tem seznamu ni %1$s</string>
+    <string name="library_empty_local_subtitle">Začnite shranjevati priljubljene, da jih vidite tukaj</string>
+    <string name="library_empty_trakt_subtitle">Uporabite + v podrobnostih, da dodate elemente na seznam za ogled ali sezname</string>
+    <string name="library_type_items">elementi</string>
+    <string name="mdblist_subtitle">Konfigurirajte zunanje ocene, prikazane v glavnem prikazu podrobnosti</string>
 </resources>

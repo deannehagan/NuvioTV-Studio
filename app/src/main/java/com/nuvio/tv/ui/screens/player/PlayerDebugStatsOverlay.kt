@@ -140,9 +140,10 @@ internal fun PlayerDebugStatsOverlay(
                     positionMs = it.currentPosition
                 )
             }
+            val formatsRows = viewModel.controller.formatsDebugStats() // Nuvio RS hook: Arc audio path / DV rows
             val streamUrl = viewModel.getCurrentStreamUrl()
             val type = DebugStat("type", viewModel.getStreamTypeLabel())
-            stats = listOf(type) + withContext(Dispatchers.IO) { sampler.sample(snapshot, streamUrl) }
+            stats = listOf(type) + withContext(Dispatchers.IO) { sampler.sample(snapshot, streamUrl) } + formatsRows
             delay(1000L)
         }
     }

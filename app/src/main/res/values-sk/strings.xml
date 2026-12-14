@@ -3642,4 +3642,17 @@
     <string name="layout_show_premieres_in_cw_sub">Zobrazí prvú epizódu nových seriálov z vašej knižnice v sekcii Pokračovať v sledovaní.</string>
     <string name="layout_autoplay_trailer_sub_direct_only">Prehrávať ukážku upútavky pre označený obsah, ak je k dispozícii. Vyžaduje meta doplnok, ktorý vracia priame streamy upútaviek; upútavky z YouTube nie sú v tejto verzii podporované.</string>
     <string name="layout_autoplay_trailer_expanded_sub_direct_only">Prehrávať upútavku v rozbalenom pozadí, ak je k dispozícii. Vyžaduje meta doplnok, ktorý vracia priame streamy upútaviek; upútavky z YouTube nie sú v tejto verzii podporované.</string>
+    <string name="subtitle_no_addon">Nie sú dostupné žiadne titulky z doplnkov</string>
+<string name="settings_content_discovery_addons_subtitle">Spravovať doplnky, poradie katalógu a kolekcie</string>
+    <string name="playback_net_http2">Povoliť HTTP/2</string>
+    <string name="playback_net_http2_sub">Povoliť protokol HTTP/2 pre sieťové pripojenia, čo umožňuje multiplexovanie požiadaviek a rýchlejšie nadviazanie spojenia.</string>
+    <string name="playback_chapters_label">Kapitoly</string>
+    <string name="library_type_items">položiek</string>
+    <string name="library_empty_local_title">Zatiaľ žiadne %1$s</string>
+    <string name="library_empty_trakt_title">Žiadne %1$s v tomto zozname</string>
+    <string name="library_empty_local_subtitle">Začnite si ukladať obľúbené položky a zobrazia sa tu</string>
+    <string name="library_empty_trakt_subtitle">Použite + v detailoch pre pridanie položiek do watchlistu alebo zoznamov</string>
+    <string name="library_empty_simkl_title">Žiadne položky pre status: %1$s</string>
+    <string name="library_empty_simkl_subtitle">Použite tlačitko + v detailoch na pridanie položiek do statusu Simkl</string>
+    <string name="autosync_toast_no_fit">Synchronizácia zlyhala: tieto titulky sa nezhodujú s touto verziou videa.</string>
 </resources>

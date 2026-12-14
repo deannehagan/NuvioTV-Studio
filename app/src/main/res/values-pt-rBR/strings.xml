@@ -3427,4 +3427,18 @@
     </plurals>
     <string name="stream_resume_from_time">Continuar a partir de %1$s</string>
     <string name="stream_resume_from_percent">Continuar a partir de %1$d%%</string>
+    <string name="settings_content_discovery_addons_subtitle">Gerenciar addons, ordem dos catálogos e coleções</string>
+    <string name="subtitle_no_addon">Nenhuma legenda de addon disponível</string>
+    <string name="playback_net_http2">Ativar HTTP/2</string>
+    <string name="playback_net_http2_sub">Ativa o protocolo HTTP/2 para conexões de rede, permitindo multiplexação de requisições e conexões mais rápidas.</string>
+    <string name="playback_chapters_label">Capítulos</string>
+    <string name="library_type_items">itens</string>
+    <string name="library_empty_local_title">Nenhum %1$s ainda</string>
+    <string name="library_empty_trakt_title">Nenhum %1$s nesta lista</string>
+    <string name="library_empty_local_subtitle">Comece a salvar seus favoritos para vê-los aqui</string>
+    <string name="library_empty_trakt_subtitle">Use \"+\" nos detalhes para adicionar itens à Minha Lista ou outras listas</string>
+    <string name="library_empty_simkl_title">Nenhum %1$s neste status</string>
+    <string name="library_empty_simkl_subtitle">Use + nos detalhes para adicionar itens a um status do Simkl</string>
+    <string name="mdblist_subtitle">Configure avaliações externas no destaque.</string>
+    <string name="mdblist_rating_order_subtitle">First 3 enabled and available ratings are shown on the modern hero. Use the reorder button to change their order.</string>
 </resources>

@@ -3570,4 +3570,10 @@
         <item quantity="few">%d clipuri</item>
         <item quantity="other">%d de clipuri</item>
     </plurals>
+    <string name="subtitle_no_addon">Nu există subtitrări din addon-uri disponibile</string>
+    <string name="library_type_items">elemente</string>
+    <string name="library_empty_local_title">Încă nu există %1$s</string>
+    <string name="library_empty_trakt_title">Nu există %1$s în această listă</string>
+    <string name="library_empty_local_subtitle">Începeți să salvați favoritele pentru a le vedea aici</string>
+    <string name="library_empty_trakt_subtitle">Folosiți + în detalii pentru a adăuga elemente la lista de vizionare sau la liste</string>
 </resources>

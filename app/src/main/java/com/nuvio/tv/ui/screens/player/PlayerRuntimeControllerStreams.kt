@@ -1,11 +1,20 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.screens.player.seekpreview.seekPreviewNextEpisode
+import com.nuvio.tv.core.player.recovery.AutoSourceRecoveryPlan
+import com.nuvio.tv.core.player.recovery.AutoSourceRecoverySettings
+import com.nuvio.tv.core.player.recovery.prepareAutoSource
+
+import com.nuvio.tv.ui.reshaped.livetv.keepPlayerForLiveTvZap // Nuvio RS hook
+import com.nuvio.tv.reshaped.livetv.LiveTvPlaybackRegistry
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
+import com.nuvio.tv.core.connection.StreamConnectionFit
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
+import kotlinx.coroutines.sync.withLock
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
@@ -110,6 +119,7 @@ private fun Stream.sourceBadgeMergeKey(): String {
 }
 
 internal fun PlayerRuntimeController.showEpisodesPanel() {
+    autoSourceRecovery?.cancel()
     _uiState.update {
         it.copy(
             showEpisodesPanel = true,
@@ -136,6 +146,7 @@ private fun Stream.isReadyForDebridPreparation(): Boolean =
         (isDirectDebrid() || (needsLocalDebridResolve() && debridCacheStatus?.state == StreamDebridCacheState.CACHED))
 
 internal fun PlayerRuntimeController.showSourcesPanel() {
+    autoSourceRecovery?.cancel()
     _uiState.update {
         it.copy(
             showSourcesPanel = true,
@@ -157,14 +168,14 @@ internal fun PlayerRuntimeController.buildSourceRequestKey(type: String, videoId
     return "$type|$videoId|${season ?: -1}|${episode ?: -1}"
 }
 
-private data class SourceStreamsRequest(
+internal data class SourceStreamsRequest(
     val type: String,
     val videoId: String,
     val season: Int?,
     val episode: Int?
 )
 
-private fun PlayerRuntimeController.currentSourceStreamsRequest(): SourceStreamsRequest? =
+internal fun PlayerRuntimeController.currentSourceStreamsRequest(): SourceStreamsRequest? =
     if (contentType in listOf("series", "tv") && currentSeason != null && currentEpisode != null) {
         SourceStreamsRequest(
             type = contentType ?: return null,
@@ -237,6 +248,10 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
             updateSourceChipsForFetchStart(type, vid, installedAddons)
         }
 
+        // Nuvio RS: one connection snapshot per load, taken once the duration is known.
+        var connectionFit: StreamConnectionFit? = null
+        var connectionFitCaptured = false
+
         streamRepository.getStreamsFromAllAddons(
             type = type,
             videoId = vid,
@@ -248,7 +263,14 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean) {
         ).collect { result ->
             when (result) {
                 is NetworkResult.Success -> {
-                    val addonStreams = StreamAutoPlaySelector.orderAddonStreams(result.data, sourceOrder, preferredServerNames)
+                    if (!connectionFitCaptured) {
+                        currentPlaybackDurationMs().takeIf { it > 0L }?.let { durationMs ->
+                            connectionFit = StreamConnectionFit.captureByDuration(context, durationMs)
+                            connectionFitCaptured = true
+                        }
+                    }
+                    val addonOrderedStreams = StreamAutoPlaySelector.orderAddonStreams(result.data, sourceOrder, preferredServerNames)
+                    val addonStreams = connectionFit?.applyToGroups(addonOrderedStreams) ?: addonOrderedStreams
                     val allStreams = addonStreams.flattenInSearchOrder()
                     val availableAddons = addonStreams.map { it.addonName }
                     _uiState.update {
@@ -407,8 +429,11 @@ internal fun PlayerRuntimeController.dismissSourcesPanel() {
     sourceStreamsJob = null
     sourceChipErrorDismissJob?.cancel()
     streamRepository.setLocalPluginSearchPaused(true)
+    val recoveryError = sourceRecoveryPickerError
+    sourceRecoveryPickerError = null
     _uiState.update {
         it.copy(
+            error = it.error ?: recoveryError,
             showSourcesPanel = false,
             isLoadingSourceStreams = false
         )
@@ -893,8 +918,13 @@ private fun PlayerRuntimeController.openExternalStreamInBrowser(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.switchToSourceStream(
-    stream: Stream
+    stream: Stream,
+    resumeSavedProgress: Boolean = true
 ) {
+    if (!resumeSavedProgress) {
+        pendingResumeProgress = null
+        _uiState.update { it.copy(pendingSeekPosition = null) }
+    }
     if (resolveUsenetForSwitch(stream, fromEpisodePanel = false)) return
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
@@ -926,7 +956,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             val resolved = resolveYouTubeStream(stream)
             debridResolveJob = null
             if (resolved != null) {
-                switchToSourceStream(resolved)
+                switchToSourceStream(resolved, resumeSavedProgress)
             } else {
                 _uiState.update {
                     it.copy(
@@ -946,9 +976,9 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             val resolved = resolveDirectDebridStreamIfNeeded(stream, currentSeason, currentEpisode)
             debridResolveJob = null
             if (resolved != null && !resolved.getStreamUrl().isNullOrBlank()) {
-                switchToSourceStream(resolved)
+                switchToSourceStream(resolved, resumeSavedProgress)
             } else if (resolved != null) {
-                switchToTorrentSourceStream(resolved)
+                switchToTorrentSourceStream(resolved, resumeSavedProgress)
             } else {
                 _uiState.update {
                     it.copy(
@@ -970,7 +1000,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
                 val resolved = resolveDirectDebridStreamIfNeeded(stream, currentSeason, currentEpisode)
                 if (resolved != null && !resolved.getStreamUrl().isNullOrBlank()) {
                     debridResolveJob = null
-                    switchToSourceStream(resolved)
+                    switchToSourceStream(resolved, resumeSavedProgress)
                 } else {
                     debridResolveJob = null
                     _uiState.update {
@@ -994,7 +1024,10 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     nextEpisodeAutoPlayJob?.cancel()
     nextEpisodeAutoPlayJob = null
 
-    val resumePositionMs = currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
+    // A channel or catch-up selection starts a different timeline, unlike an alternate VOD source.
+    val isLiveTvSwitch = LiveTvPlaybackRegistry.isLiveTv(currentStreamUrl) ||
+        LiveTvPlaybackRegistry.isLiveTv(url)
+    val resumePositionMs = if (isLiveTvSwitch) 0L else currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
     flushPlaybackSnapshotForSwitchOrExit()
 
     val newHeaders = PlayerMediaSourceFactory.sanitizeHeaders(
@@ -1002,7 +1035,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     )
 
     resetLoadingOverlayForNewStream()
-    releasePlayer(flushPlaybackState = false)
+    if (!keepPlayerForLiveTvZap(url)) releasePlayer(flushPlaybackState = false) // Nuvio RS hook: Live TV zaps keep the player
 
     applySelectedStreamState(
         stream = stream,
@@ -1048,7 +1081,10 @@ internal fun PlayerRuntimeController.switchToSourceStream(
             isTorrentStream = false
         )
     }
-    if (resumePositionMs > 0L) {
+    if (isLiveTvSwitch) {
+        pendingResumeProgress = null
+        _uiState.update { it.copy(pendingSeekPosition = null) }
+    } else if (resumePositionMs > 0L) {
         pendingResumeProgress = null
         _uiState.update { it.copy(pendingSeekPosition = resumePositionMs) }
     }
@@ -1090,7 +1126,10 @@ internal fun PlayerRuntimeController.switchToSourceStream(
                     playbackIdentity = stream.getEffectiveInfoHash() ?: playbackUrl
                 )
             } catch (e: Exception) {
-                _uiState.update { it.copy(error = e.message ?: context.getString(com.nuvio.tv.R.string.player_error_play_stream_failed)) }
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val message = e.message ?: context.getString(com.nuvio.tv.R.string.player_error_play_stream_failed)
+                if (autoSourceRecovery?.failDefinitively(message) == true) return@launch
+                _uiState.update { it.copy(error = message) }
             }
         }
     } ?: run {
@@ -1108,7 +1147,10 @@ internal fun PlayerRuntimeController.switchToSourceStream(
         }
     }
 
-    if (streamFallbackResumePosition == null) loadSavedProgressFor(currentSeason, currentEpisode)
+    // The captured position is authoritative; a later saved-progress read would replace it on mpv.
+    if (streamFallbackResumePosition == null && resumeSavedProgress && !isLiveTvSwitch && resumePositionMs <= 0L) {
+        loadSavedProgressFor(currentSeason, currentEpisode)
+    }
 }
 
 internal fun PlayerRuntimeController.dismissEpisodesPanel() {
@@ -1152,9 +1194,11 @@ internal fun PlayerRuntimeController.selectEpisodesSeason(season: Int) {
 
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun PlayerRuntimeController.switchToTorrentSourceStream(
-    stream: Stream
+    stream: Stream,
+    resumeSavedProgress: Boolean = true
 ) {
     val infoHash = stream.getEffectiveInfoHash() ?: return
+    sourceRecoveryPickerError = null
     sourceStreamsScope?.cancel()
     sourceStreamsScope = null
     sourceStreamsJob = null
@@ -1198,7 +1242,7 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     currentFilename = stream.behaviorHints?.filename
     showStreamSourceIndicator(stream)
     resetPostPlayOverlayState(clearEpisode = false)
-    launchTorrentSourceStream(stream, infoHash, loadSavedProgress = true)
+    launchTorrentSourceStream(stream, infoHash, loadSavedProgress = resumeSavedProgress)
     persistTorrentStreamForReuse(stream)
     persistStreamRouteState(stream, isTorrent = true)
 }
@@ -1607,6 +1651,7 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
     fallbackStreams: List<Stream>? = null,
     autoSelection: SourceFallbackHandoff.TriedSources? = null
 ) {
+    autoSourceRecovery?.cancel()
     if (!continuingSelection) {
         beginStreamFallbackSession(stream, fallbackStreams ?: _uiState.value.episodeFilteredStreams.ifEmpty { _uiState.value.episodeAllStreams })
     }
@@ -1757,6 +1802,8 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
         persistSelectedStreamForReuse(stream = stream, url = playbackUrl, headers = playbackHeaders)
     }
     persistedTrackPreference = null
+    losslessAudioDefaultAppliedForStream = false // Nuvio RS hook: Arc formats
+    persistedAudioPreferenceSeenForStream = false
     subtitleDisabledByPersistedPreference = false
     subtitleAddonRestoredByPersistedPreference = false
     pendingRestoredAddonSubtitle = null
@@ -1883,6 +1930,8 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     currentFilename = stream.behaviorHints?.filename
 
     persistedTrackPreference = null
+    losslessAudioDefaultAppliedForStream = false // Nuvio RS hook: Arc formats
+    persistedAudioPreferenceSeenForStream = false
     subtitleDisabledByPersistedPreference = false
     subtitleAddonRestoredByPersistedPreference = false
     pendingRestoredAddonSubtitle = null
@@ -2051,7 +2100,9 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
             preferredPluginOnly = continuingPlugin,
             continuePluginOnly = continuingPlugin,
             contentId = contentId
-        ).collect { /* results cached by StreamSearchSessionCache */ }
+        ).collect { result ->
+            if (result is NetworkResult.Success) seekPreviewNextEpisode(result.data.flatMap { it.streams }, nextVideo.season, nextVideo.episode)
+        }
     }
 }
 
@@ -2167,17 +2218,20 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             // finishes, so the waiting code below resumes without polling.
             val searchSettled = CompletableDeferred<Unit>()
 
-            fun trySelectStream(data: List<AddonStreams>): Stream? {
+            val selectionMutex = kotlinx.coroutines.sync.Mutex()
+            suspend fun trySelectStream(data: List<AddonStreams>): Stream? = selectionMutex.withLock {
+                if (autoSelectTriggered) return@withLock null
                 val orderedStreams = StreamAutoPlaySelector.orderAddonStreams(
                     data.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
                     sourceOrder,
                     preferredServerNames
                 )
                 val allStreams = orderedStreams.flattenInSearchOrder()
-                return StreamAutoPlaySelector.selectAutoPlayStream(
+                StreamAutoPlaySelector.selectAutoPlayStreamAsync(
                     streams = allStreams,
                     mode = effectiveMode,
                     regexPattern = effectiveRegex,
+                    rankedRegexPatterns = playerSettings.streamAutoPlayRankedRegex,
                     source = effectiveSource,
                     installedAddonNames = installedAddonOrder.toSet(),
                     selectedAddons = effectiveSelectedAddons,
@@ -2192,7 +2246,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 )
             }
 
-            fun tryBingeGroupOnly(data: List<AddonStreams>): Stream? {
+            suspend fun tryBingeGroupOnly(data: List<AddonStreams>): Stream? {
                 if (currentStreamBingeGroup == null || !playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode) return null
                 val orderedStreams = StreamAutoPlaySelector.orderAddonStreams(
                     data.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
@@ -2221,10 +2275,11 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     if (bingeAndFilename != null) return bingeAndFilename
                 }
                 // Early fallback: binge group alone
-                return StreamAutoPlaySelector.selectAutoPlayStream(
+                return StreamAutoPlaySelector.selectAutoPlayStreamAsync(
                     streams = allStreams,
                     mode = effectiveMode,
                     regexPattern = effectiveRegex,
+                    rankedRegexPatterns = playerSettings.streamAutoPlayRankedRegex,
                     source = effectiveSource,
                     installedAddonNames = installedAddonOrder.toSet(),
                     selectedAddons = effectiveSelectedAddons,
@@ -2258,6 +2313,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             }
 
             fun recordSelection(candidate: Stream) {
+                if (autoSelectTriggered) return
                 autoSelectTriggered = true
                 selectedStream = candidate
                 searchSettled.complete(Unit)
@@ -2347,16 +2403,45 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 innerJob.cancel()
             }
 
-            val resolveRun = selectedStream?.let { selected ->
+            val recoverySettings = playerSettings.copy(
+                streamAutoPlayMode = effectiveMode,
+                streamAutoPlaySource = effectiveSource,
+                streamAutoPlaySelectedAddons = effectiveSelectedAddons,
+                streamAutoPlaySelectedPlugins = effectiveSelectedPlugins,
+                streamAutoPlayRegex = effectiveRegex
+            )
+            val recoveryPlan = if (AutoSourceRecoverySettings.applies(context, playerSettings)) AutoSourceRecoveryPlan.create(
+                streams = StreamAutoPlaySelector.orderAddonStreams(lastSuccessData.orEmpty(), installedAddonOrder).flatMap { it.streams },
+                settings = recoverySettings,
+                installedAddonNames = installedAddonOrder.toSet(),
+                preferredBingeGroup = if (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode) currentStreamBingeGroup else null,
+                initialSource = selectedStream, profileId = profileId, videoId = nextVideo.id,
+                bingeGroupOnly = bingeGroupOnlyManualMode
+            ) else null
+            val resolveSource: suspend (Stream) -> Stream? = { candidate ->
+                // A Usenet stream is opened by the engine when it is switched to, not resolved here.
+                if (candidate.isUsenet()) candidate else {
+                    val resolved = if (candidate.youTubeIdToResolve() != null) resolveYouTubeStream(candidate)
+                        else resolveDirectDebridStreamIfNeeded(candidate, nextVideo.season, nextVideo.episode)
+                    resolved?.takeIf { it.getStreamUrl() != null || torrentSettings.settings.first().p2pEnabled }
+                }
+            }
+            val prepared = recoveryPlan?.let {
+                prepareAutoSource(it, android.os.SystemClock::elapsedRealtime, resolve = resolveSource)
+            }
+            val resolveRun = if (recoveryPlan != null) null else selectedStream?.let { selected ->
                 resolveNextEpisodeStream(
                     selected = selected,
                     nextVideo = nextVideo,
-                    streams = lastSuccessData.orEmpty().flatMap { addon -> addon.streams }
+                    streams = StreamAutoPlaySelector.orderAddonStreams(lastSuccessData.orEmpty(), installedAddonOrder).flatMap { it.streams },
+                    settings = recoverySettings,
+                    resolveSource = resolveSource
                 )
             }
-            val streamToPlay = resolveRun?.resolved
+            val streamToPlay = if (recoveryPlan != null) prepared?.value else resolveRun?.resolved
             if (streamToPlay != null) {
                 val sourceName = (streamToPlay.name?.takeIf { it.isNotBlank() } ?: streamToPlay.addonName).trim()
+                val countdownStartedAt = android.os.SystemClock.elapsedRealtime()
                 for (remaining in 3 downTo 1) {
                     _uiState.update { current ->
                         val episodeForMode = current.nextEpisode ?: nextInfo
@@ -2378,17 +2463,24 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         playbackEnded = false,
                     )
                 }
+                val countdownMs = android.os.SystemClock.elapsedRealtime() - countdownStartedAt
                 switchToEpisodeStream(
                     stream = streamToPlay,
                     forcedTargetVideo = nextVideo,
                     isAutoPlay = !userInitiated,
                     fallbackStreams = StreamAutoPlaySelector.orderAddonStreams(lastSuccessData.orEmpty(), sourceOrder).flattenInSearchOrder(),
                     // Auto source selection picked it whether or not the user asked for the episode.
-                    autoSelection = SourceFallbackHandoff.TriedSources(
-                        keys = resolveRun.triedKeys,
-                        attempts = resolveRun.attempts
-                    )
+                    autoSelection = resolveRun?.let {
+                        SourceFallbackHandoff.TriedSources(keys = it.triedKeys, attempts = it.attempts)
+                    }
                 )
+                // The intentional next-episode countdown is not a playback attempt.
+                prepared?.let { result ->
+                    val budget = result.plan.startupState?.let {
+                        it.copy(sessionStartedAtMs = it.sessionStartedAtMs + countdownMs, attemptStartedAtMs = it.attemptStartedAtMs + countdownMs)
+                    }
+                    beginAutoSourceRecovery(result.plan.copy(startupState = budget))
+                }
             } else {
                 _uiState.update {
                     it.copy(
@@ -2427,13 +2519,13 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
 private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
     selected: Stream,
     nextVideo: Video,
-    streams: List<Stream>
+    streams: List<Stream>,
+    settings: com.nuvio.tv.data.local.PlayerSettings,
+    resolveSource: suspend (Stream) -> Stream?
 ): AutoPlayFallbackRun<Stream, Unit> {
-    val settings = playerSettingsDataStore.playerSettings.first()
     if (!settings.streamAutoPlayFallbackActive) {
         return AutoPlayFallbackRun(
-            resolved = if (selected.isUsenet()) selected
-                else resolveDirectDebridStreamIfNeeded(selected, nextVideo.season, nextVideo.episode),
+            resolved = resolveSource(selected),
             failure = null,
             triedKeys = setOf(selected.sourceFallbackKey()),
             attempts = 0
@@ -2444,21 +2536,25 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
         first = selected,
         maxSources = settings.streamAutoPlayFallbackMaxSources,
         resolve = { candidate ->
-            // A Usenet stream is opened by the engine when it is switched to, not resolved here.
-            (if (candidate.isUsenet()) candidate
-                else resolveDirectDebridStreamIfNeeded(candidate, nextVideo.season, nextVideo.episode))
+            resolveSource(candidate)
                 ?.let { resolved -> AutoPlayResolveAttempt.Resolved(resolved) }
                 ?: AutoPlayResolveAttempt.Failed(Unit)
         },
         nextCandidate = { failed, triedKeys ->
-            nextSourceFallbackCandidate(
-                streams = streams,
-                settings = settings,
-                installedAddonNames = installedAddonNames,
-                triedKeys = triedKeys,
-                failedAddonName = failed.addonName,
-                failedInfoHash = failed.getEffectiveInfoHash()
-            )?.also { next ->
+            com.nuvio.tv.core.streams.ranking.RankedRegexWork.run(
+                enabled = settings.streamAutoPlayRankedRegex.isNotEmpty()
+            ) { checkpoint ->
+                nextSourceFallbackCandidate(
+                    streams = streams,
+                    settings = settings,
+                    installedAddonNames = installedAddonNames,
+                    triedKeys = triedKeys,
+                    failedAddonName = failed.addonName,
+
+                    failedInfoHash = failed.getEffectiveInfoHash(),
+                    rankedRegexCheckCancelled = checkpoint
+                )
+            }?.also { next ->
                 Log.i(
                     PlayerRuntimeController.TAG,
                     "Next episode source from ${failed.addonName} could not be resolved, " +

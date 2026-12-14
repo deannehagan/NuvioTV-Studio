@@ -47,16 +47,19 @@ import com.nuvio.tv.core.player.TrailerPlayerPool
 import com.nuvio.tv.data.local.SubtitleStyleSettings
 import com.nuvio.tv.data.trailer.TrailerSubtitleTrack
 import com.nuvio.tv.ui.screens.player.SUBTITLE_BASE_TEXT_SP
-import com.nuvio.tv.ui.screens.player.rememberSubtitleTypeface
-import android.graphics.Typeface
-import android.util.TypedValue
+import com.nuvio.tv.ui.screens.player.StyledSubtitleCues
+import com.nuvio.tv.ui.screens.player.StyledSubtitleOverlay
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
+import android.view.View
+import androidx.media3.common.text.CueGroup
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.nuvio.tv.data.trailer.YoutubeChunkedDataSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import android.view.LayoutInflater
 import android.view.TextureView
 import com.nuvio.tv.R
@@ -131,7 +134,6 @@ fun TrailerPlayer(
     val subtitleStyle by remember(resolvedPool) {
         resolvedPool?.subtitleStyle ?: MutableStateFlow(SubtitleStyleSettings())
     }.collectAsState()
-    val subtitleTypeface = rememberSubtitleTypeface(subtitleStyle.fontId)
     val playerAlphaState = animateFloatAsState(
         targetValue = if (isPlaying && hasRenderedFirstFrame) 1f else 0f,
         animationSpec = tween(durationMillis = 300),
@@ -156,6 +158,16 @@ fun TrailerPlayer(
         } else {
             null
         }
+    }
+
+    var subtitleCues by remember(trailerPlayer) { mutableStateOf(StyledSubtitleCues()) }
+    var isHdrTrailer by remember(trailerPlayer) {
+        val transfer = trailerPlayer?.videoFormat?.colorInfo?.colorTransfer
+        mutableStateOf(transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG)
+    }
+    val renderedSubtitleStyle = subtitleStyle.forVideo(isHdrTrailer)
+    val subtitleTextSizePx = with(LocalDensity.current) {
+        (SUBTITLE_BASE_TEXT_SP * subtitleStyle.size / 100f).sp.toPx()
     }
 
     // Configure player settings when acquired
@@ -278,8 +290,21 @@ fun TrailerPlayer(
 
     DisposableEffect(activityLifecycleOwner, trailerPlayer) {
         val player = trailerPlayer ?: return@DisposableEffect onDispose {}
+        subtitleCues = trailerStyledSubtitleCues(player.currentCues.cues)
         val listener = object : Player.Listener {
+            override fun onCues(cueGroup: CueGroup) {
+                subtitleCues = trailerStyledSubtitleCues(cueGroup.cues)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                isHdrTrailer = false
+                subtitleCues = StyledSubtitleCues()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                    subtitleCues = StyledSubtitleCues()
+                }
                 if (playbackState == Player.STATE_ENDED &&
                     currentIsPlaying &&
                     player.playWhenReady
@@ -289,6 +314,8 @@ fun TrailerPlayer(
             }
 
             override fun onRenderedFirstFrame() {
+                val transfer = player.videoFormat?.colorInfo?.colorTransfer
+                isHdrTrailer = transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
                 currentHasRenderedFirstFrameState.value = true
                 currentOnFirstFrameRendered()
             }
@@ -296,6 +323,7 @@ fun TrailerPlayer(
             // A trailer that fails to load or decode never renders a frame, so without this the
             // caller stays in its trailer layout over a transparent player.
             override fun onPlayerError(error: PlaybackException) {
+                subtitleCues = StyledSubtitleCues()
                 if (currentIsPlaying) {
                     currentOnError()
                 }
@@ -340,6 +368,7 @@ fun TrailerPlayer(
         onDispose {
             runCatching { activityLifecycleOwner.lifecycle.removeObserver(observer) }
             runCatching { player.removeListener(listener) }
+            subtitleCues = StyledSubtitleCues()
             // Only stop — never release. The pool manages the ExoPlayer lifecycle.
             resolvedPool?.stopIfOwner(ownerToken)
         }
@@ -351,95 +380,67 @@ fun TrailerPlayer(
             enter = enter,
             exit = exit
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.trailer_player_view, null) as PlayerView).apply {
-                        playerViewRef.value = this
-                        player = trailerPlayer
-                        isFocusable = false
-                        isFocusableInTouchMode = false
-                        setOnKeyListener { _, keyCode, event ->
-                            currentOnRemoteKey(keyCode, event.action, event.repeatCount)
+            // Keep caption geometry independent of video-only overscan/letterbox zoom.
+            Box(modifier = modifier.clipToBounds().graphicsLayer { alpha = playerAlphaState.value }) {
+                AndroidView(
+                    factory = { ctx ->
+                        (LayoutInflater.from(ctx).inflate(R.layout.trailer_player_view, null) as PlayerView).apply {
+                            playerViewRef.value = this
+                            player = trailerPlayer
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                            setOnKeyListener { _, keyCode, event ->
+                                currentOnRemoteKey(keyCode, event.action, event.repeatCount)
+                            }
+                            keepScreenOn = true
+                            // Reshaped's shared overlay also preserves imported fonts, outline width,
+                            // rounded backgrounds, shadow size and vertical position for trailers.
+                            subtitleView?.visibility = View.INVISIBLE
+                            resizeMode = if (cropToFill) {
+                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            } else {
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
                         }
-                        keepScreenOn = true
-                        // YouTube caption tracks ship their own colours and a black
-                        // window; dropping the embedded styles leaves a plain readable
-                        // caption instead of the source's own box.
-                        subtitleView?.apply {
-                            setApplyEmbeddedStyles(false)
-                            setApplyEmbeddedFontSizes(false)
-                            setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+                    },
+                    update = { view ->
+                        // Re-attach player in case it was reclaimed after yield
+                        if (view.player !== trailerPlayer) {
+                            view.player = trailerPlayer
                         }
-                        resizeMode = if (cropToFill) {
+                        view.resizeMode = if (cropToFill) {
                             AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         } else {
                             AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
-                    }
-                },
-                update = { view ->
-                    // Re-attach player in case it was reclaimed after yield
-                    if (view.player !== trailerPlayer) {
-                        view.player = trailerPlayer
-                    }
-                    view.subtitleView?.applyTrailerSubtitleStyle(subtitleStyle, subtitleTypeface)
-                    view.resizeMode = if (cropToFill) {
-                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    } else {
-                        AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    }
-                },
-                onRelease = { view ->
-                    playerViewRef.value = null
-                    view.player = null
-                    view.keepScreenOn = false
-                },
-                modifier = modifier
-                    .onGloballyPositioned { coordinates ->
-                        val bounds = coordinates.boundsInWindow()
-                        lastBounds[0] = bounds
-                        resolvedPool?.onOwnerBounds(ownerToken, bounds)
-                    }
-                    .clipToBounds()
-                    .graphicsLayer {
-                        alpha = playerAlphaState.value
-                        scaleX = zoomScale * letterboxZoomState.value
-                        scaleY = zoomScale * letterboxZoomState.value
-                    }
-            )
+                    },
+                    onRelease = { view ->
+                        playerViewRef.value = null
+                        view.player = null
+                        view.keepScreenOn = false
+                    },
+                    modifier = Modifier.fillMaxSize()
+                        .onGloballyPositioned { coordinates ->
+                            val bounds = coordinates.boundsInWindow()
+                            lastBounds[0] = bounds
+                            resolvedPool?.onOwnerBounds(ownerToken, bounds)
+                        }
+                        .clipToBounds()
+                        .graphicsLayer {
+                            scaleX = zoomScale * letterboxZoomState.value
+                            scaleY = zoomScale * letterboxZoomState.value
+                        }
+                )
+                StyledSubtitleOverlay(
+                    cues = subtitleCues,
+                    style = renderedSubtitleStyle,
+                    textSizePx = subtitleTextSizePx,
+                    liftPx = 0f,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
-}
-
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun SubtitleView.applyTrailerSubtitleStyle(style: SubtitleStyleSettings, typeface: Typeface?) {
-    val metrics = resources.displayMetrics
-    val textSizePx = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_SP,
-        SUBTITLE_BASE_TEXT_SP * style.size / 100f,
-        metrics
-    )
-    setFractionalTextSize(textSizePx / min(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1))
-    val edgeType = when {
-        style.outlineEnabled -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
-        style.shadowEnabled -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
-        else -> CaptionStyleCompat.EDGE_TYPE_NONE
-    }
-    val edgeColor = if (style.outlineEnabled) {
-        style.outlineColor
-    } else {
-        android.graphics.Color.argb(style.shadowOpacity.coerceIn(0, 100) * 255 / 100, 0, 0, 0)
-    }
-    setStyle(
-        CaptionStyleCompat(
-            style.textColor,
-            style.backgroundColor,
-            android.graphics.Color.TRANSPARENT,
-            edgeType,
-            edgeColor,
-            Typeface.create(typeface ?: Typeface.DEFAULT, if (style.bold) Typeface.BOLD else Typeface.NORMAL)
-        )
-    )
 }
 
 private fun Rect.coversView(viewWidth: Int, viewHeight: Int): Boolean {

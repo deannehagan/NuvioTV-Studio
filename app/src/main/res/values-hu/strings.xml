@@ -3629,4 +3629,15 @@
         <item quantity="other">%d klip</item>
     </plurals>
 
+    <string name="settings_content_discovery_addons_subtitle">Bővítmények, katalógussorrend és gyűjtemények kezelése</string>
+    <string name="subtitle_no_addon">Nincs elérhető felirat a bővítményekből</string>
+    <string name="autosync_toast_no_fit">Sikertelen szinkronizálás: ezek a feliratok nem illeszkednek a videó ezen változatához.</string>
+    <string name="playback_chapters_label">Fejezetek</string>
+    <string name="library_type_items">elem</string>
+    <string name="library_empty_local_title">Még nincs %1$s</string>
+    <string name="library_empty_trakt_title">Nincs %1$s ebben a listában</string>
+    <string name="library_empty_local_subtitle">Mentsd el a kedvenc tartalmaidat, hogy itt láthasd őket</string>
+    <string name="library_empty_trakt_subtitle">Használd a + gombot a részletek oldalon, hogy elemeket adj a várólistádhoz vagy más listákhoz</string>
+    <string name="library_empty_simkl_title">Nincs %1$s ebben az állapotban</string>
+    <string name="library_empty_simkl_subtitle">A részletek oldalon a + gombbal állíthatod be a tartalom megtekintési állapotát a Simklben</string>
 </resources>

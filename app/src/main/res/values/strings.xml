@@ -3700,4 +3700,19 @@
     <string name="cast_detail_since">since %1$s</string>
     <string name="cast_role_actor">Actor</string>
     <string name="cast_role_producer">Producer</string>
+    <string name="settings_content_discovery_addons_subtitle">Manage add-ons, catalog order, and collections</string>
+    <string name="subtitle_no_addon">No addon subtitles available</string>
+    <string name="playback_net_http2">Enable HTTP/2</string>
+    <string name="playback_net_http2_sub">Enable HTTP/2 protocol for network connections, allowing request multiplexing and faster handshake times.</string>
+    <string name="playback_chapters_label">Chapters</string>
+    <string name="library_type_items">items</string>
+    <string name="library_empty_local_title">No %1$s yet</string>
+    <string name="library_empty_trakt_title">No %1$s in this list</string>
+    <string name="library_empty_local_subtitle">Start saving your favorites to see them here</string>
+    <string name="library_empty_trakt_subtitle">Use + in details to add items to watchlist or lists</string>
+    <string name="library_empty_simkl_title">No %1$s in this status</string>
+    <string name="library_empty_simkl_subtitle">Use + in details to add items to a Simkl status</string>
+    <string name="autosync_toast_no_fit">Sync failed: these subtitles don\'t match this version of the video.</string>
+    <string name="autosync_status_pill_title">Sync notification</string>
+    <string name="autosync_status_pill_description">Show a small status at the top of the player while subtitles sync</string>
 </resources>

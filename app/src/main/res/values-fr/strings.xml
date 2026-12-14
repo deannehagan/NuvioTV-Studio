@@ -3658,4 +3658,17 @@
         <item quantity="one">%d clip</item>
         <item quantity="other">%d clips</item>
     </plurals>
+    <string name="settings_content_discovery_addons_subtitle">Gérer les addons, l’ordre des catalogues et les collections</string>
+    <string name="subtitle_no_addon">Aucun sous-titre d’addon disponible</string>
+    <string name="autosync_toast_no_fit">Échec de la synchronisation&#160;: ces sous-titres ne correspondent pas à cette version de la vidéo.</string>
+    <string name="playback_net_http2">Activer HTTP/2</string>
+    <string name="playback_net_http2_sub">Active le protocole HTTP/2 pour les connexions réseau, permettant le multiplexage des requêtes et des établissements de connexion plus rapides.</string>
+    <string name="playback_chapters_label">Chapitres</string>
+    <string name="library_type_items">éléments</string>
+    <string name="library_empty_local_title">%1$s&#160;: aucun élément pour le moment</string>
+    <string name="library_empty_trakt_title">%1$s&#160;: aucun élément dans cette liste</string>
+    <string name="library_empty_local_subtitle">Commencez à enregistrer vos favoris pour les voir ici</string>
+    <string name="library_empty_trakt_subtitle">Utilisez + dans les détails pour ajouter des éléments à la liste de suivi ou à des listes</string>
+    <string name="library_empty_simkl_title">%1$s&#160;: aucun élément avec ce statut</string>
+    <string name="library_empty_simkl_subtitle">Utilisez + dans les détails pour ajouter des éléments à un statut Simkl</string>
 </resources>

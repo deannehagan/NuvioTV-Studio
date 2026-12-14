@@ -7,6 +7,14 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.PlaybackSocketFactory
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Call
+import okhttp3.Request
+import okhttp3.ResponseBody
+import okhttp3.MediaType
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -79,7 +87,6 @@ internal object PlayerPlaybackNetworking {
             .eventListenerFactory(PlaybackConnectionEvents)
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
             .hostnameVerifier(playbackHostnameVerifier)
-            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -104,7 +111,6 @@ internal object PlayerPlaybackNetworking {
             .dns(IPv4FirstDns())
             .socketFactory(PlaybackSocketFactory)
             .eventListenerFactory(PlaybackConnectionEvents)
-            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -238,24 +244,78 @@ internal object PlayerPlaybackNetworking {
      * Cleartext URLs never negotiate HTTP/2 and are left alone. If the retry also fails, the
      * original 403 is returned unchanged.
      */
-    private class Http2On403Interceptor(private val http2Client: OkHttpClient) : Interceptor {
+    // A retry is a separate OkHttp call. Keep it linked until its body closes so a
+    // seek, stream switch or loader cancellation also interrupts the HTTP/2 read.
+    private val protocolRetries = ConcurrentHashMap<Call, Call>()
+
+    internal fun cancelProtocolRetry(parent: Call) {
+        protocolRetries[parent]?.cancel()
+    }
+
+    private fun executeProtocolRetry(parent: Call, request: Request, factory: Call.Factory): Response {
+        val child = factory.newCall(request)
+        protocolRetries[parent] = child
+        if (parent.isCanceled()) child.cancel()
+        try {
+            val response = child.execute()
+            val body = response.body ?: run {
+                protocolRetries.remove(parent, child)
+                return response
+            }
+            val source = object : ForwardingSource(body.source()) {
+                override fun read(sink: Buffer, byteCount: Long): Long = try {
+                    super.read(sink, byteCount).also {
+                        if (it == -1L) protocolRetries.remove(parent, child)
+                    }
+                } catch (error: IOException) {
+                    protocolRetries.remove(parent, child)
+                    throw error
+                }
+
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        protocolRetries.remove(parent, child)
+                    }
+                }
+            }.buffer()
+            return response.newBuilder().body(object : ResponseBody() {
+                override fun contentType(): MediaType? = body.contentType()
+                override fun contentLength(): Long = body.contentLength()
+                override fun source(): BufferedSource = source
+            }).build()
+        } catch (error: Throwable) {
+            protocolRetries.remove(parent, child)
+            throw error
+        }
+    }
+
+    internal class Http2On403Interceptor(internal val http2Client: Call.Factory) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             if (!request.url.isHttps) return chain.proceed(request)
-            val host = request.url.host
-            if (host in http2Hosts) return http2Client.newCall(request).execute()
+            if (request.url.host in http2Hosts) {
+                return executeProtocolRetry(chain.call(), request, http2Client)
+            }
 
             val response = chain.proceed(request)
-            if (response.code != 403) return response
+            if (response.code != 403 || response.protocol != Protocol.HTTP_1_1) return response
 
             val retry = try {
-                http2Client.newCall(request).execute()
-            } catch (e: IOException) {
+                executeProtocolRetry(chain.call(), request, http2Client)
+            } catch (error: IOException) {
                 return response
+            } catch (error: Throwable) {
+                response.close()
+                throw error
             }
             return if (retry.isSuccessful) {
-                if (http2Hosts.size >= HTTP2_HOSTS_MAX) http2Hosts.clear()
-                http2Hosts.add(host)
+                // A transient HTTP/1.1 success must not teach a false HTTP/2 preference.
+                if (retry.protocol == Protocol.HTTP_2) {
+                    if (http2Hosts.size >= HTTP2_HOSTS_MAX) http2Hosts.clear()
+                    http2Hosts.add(request.url.host)
+                }
                 response.close()
                 retry
             } else {
@@ -304,7 +364,9 @@ internal object PlayerPlaybackNetworking {
         val http1Client = builder
             .let { NuvioExoPlayerPerformanceHelper.applyNetworkOptimizations(it) }
             .build()
-        if (proxyHeaders.isEmpty()) return http1Client
+        // Explicit Reshaped HTTP/2 mode already negotiates the protocol and uses
+        // its own connection lanes. Do not wrap those calls in a second client.
+        if (proxyHeaders.isEmpty() || http1Client.protocols != listOf(Protocol.HTTP_1_1)) return http1Client
 
         return withHttp2On403Fallback(http1Client)
     }

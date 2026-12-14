@@ -3540,4 +3540,13 @@
     <string name="autosync_status_failed">Falhou</string>
     <string name="stream_resume_from_time">Retomar a partir de %1$s</string>
     <string name="stream_resume_from_percent">Retomar a partir de %1$d%%</string>
+    <string name="settings_content_discovery_addons_subtitle">Gere extensões, ordem dos catálogos e coleções</string>
+    <string name="subtitle_no_addon">Nenhuma legenda de extensão disponível</string>
+    <string name="playback_chapters_label">Capítulos</string>
+    <string name="library_type_items">itens</string>
+    <string name="library_empty_local_title">Ainda não há %1$s</string>
+    <string name="library_empty_trakt_title">Nenhum %1$s nesta lista</string>
+    <string name="library_empty_local_subtitle">Começa a guardar os teus favoritos para os veres aqui</string>
+    <string name="library_empty_trakt_subtitle">Utiliza o + nos detalhes para adicionar itens à lista de interesse ou a outras listas</string>
+    <string name="autosync_toast_no_fit">A sincronização falhou: estas legendas não correspondem a esta versão do vídeo.</string>
 </resources>

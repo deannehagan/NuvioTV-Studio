@@ -3391,4 +3391,16 @@
     <string name="autosync_label_synced">Автоматично синхронизирано</string>
     <string name="stream_resume_from_time">Възобновяване от %1$s</string>
     <string name="stream_resume_from_percent">Възобновяване от %1$d%%</string>
+    <string name="settings_content_discovery_addons_subtitle">Управление на добавки, подреждане в каталога и колекции</string>
+    <string name="mdblist_subtitle">Конфигуриране на външни оценки, показани в детайлния герой</string>
+    <string name="mdblist_rating_order_subtitle">First 3 enabled and available ratings are shown on the modern hero. Use the reorder button to change their order.</string>
+    <string name="subtitle_no_addon">Няма налични субтитри за добавката</string>
+    <string name="playback_chapters_label">Глави</string>
+    <string name="library_type_items">елементи</string>
+    <string name="library_empty_local_title">Все още няма %1$s</string>
+    <string name="library_empty_trakt_title">Няма %1$s в този списък</string>
+    <string name="library_empty_local_subtitle">Започнете да запазвате любимите си, за да ги видите тук</string>
+    <string name="library_empty_trakt_subtitle">Използвайте + в подробностите, за да добавите елементи към списъка за наблюдение или списъците</string>
+    <string name="library_empty_simkl_title">Няма %1$s в този статус</string>
+    <string name="library_empty_simkl_subtitle">Използвайте + в детайлите, за да добавите елементи към Simkl статус</string>
 </resources>

@@ -20,6 +20,7 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
         streamFallbackSession = com.nuvio.tv.core.player.StreamFallbackHandoff.take(key, profileId, initialStreamUrl)
             ?: com.nuvio.tv.core.player.StreamFallbackHandoff.take(key, profileId, currentStreamUrl)
     }
+    claimAutoSourceRecovery()
 
     val bg = navigationArgs.bingeGroup
     val cid = contentId
@@ -73,12 +74,14 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
                 throw e
             } catch (e: Exception) {
                 Log.e("PlayerStartup", "Failed to start torrent", e)
+                val message = context.getString(
+                    R.string.player_error_failed_start_torrent,
+                    e.message ?: context.getString(R.string.error_unknown)
+                )
+                if (autoSourceRecovery?.failDefinitively(message) == true) return@launch
                 _uiState.update {
                     it.copy(
-                        error = context.getString(
-                            R.string.player_error_failed_start_torrent,
-                            e.message ?: context.getString(R.string.error_unknown)
-                        ),
+                        error = message,
                         showLoadingOverlay = false
                     )
                 }

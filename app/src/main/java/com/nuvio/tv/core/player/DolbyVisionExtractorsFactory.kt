@@ -50,6 +50,7 @@ internal class DolbyVisionExtractorsFactory(
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
     private val zeroDoviLevel5: Boolean = false,
+    private val injectHdr10Sei: Boolean = false,
     private val inspectDolbyVisionRpu: Boolean = false,
     private val statsGeneration: Long? = null,
     private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata? = DoviBridge::inspectRpuInVideoSample,
@@ -82,6 +83,7 @@ internal class DolbyVisionExtractorsFactory(
                     stripRpuOnly = stripDvRpu && !config.active,
                     stripHdr10PlusSei = stripHdr10PlusSei,
                     zeroDoviLevel5 = zeroDoviLevel5,
+                    injectHdr10Sei = injectHdr10Sei,
                     canInspectRpu = { inspectDolbyVisionRpu },
                     onRpuMetadataDetected = onRpuMetadataDetected,
                     onBlSignalCompatibilityDetected = { id ->

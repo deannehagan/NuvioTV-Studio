@@ -3596,4 +3596,15 @@
         <item quantity="few">%d isječka</item>
         <item quantity="other">%d isječaka</item>
     </plurals>
+    <string name="settings_content_discovery_addons_subtitle">Upravljaj dodacima, redoslijedom kataloga i kolekcijama</string>
+    <string name="subtitle_no_addon">Nema dostupnih titlova iz dodataka</string>
+    <string name="playback_net_http2">Omogući HTTP/2</string>
+    <string name="playback_net_http2_sub">Omogući HTTP/2 protokol za mrežne veze, što omogućuje multipleksiranje zahtjeva i brže uspostavljanje veze.</string>
+    <string name="library_type_items">stavke</string>
+    <string name="library_empty_local_title">Još nema: %1$s</string>
+    <string name="library_empty_trakt_title">Na ovom popisu nema: %1$s</string>
+    <string name="library_empty_local_subtitle">Počni spremati omiljene naslove kako bi se prikazali ovdje</string>
+    <string name="library_empty_trakt_subtitle">Koristi + u detaljima za dodavanje stavki na popis za gledanje ili popise</string>
+    <string name="library_empty_simkl_title">U ovom statusu nema: %1$s</string>
+    <string name="library_empty_simkl_subtitle">Koristi + u detaljima za dodavanje stavki u Simkl status</string>
 </resources>

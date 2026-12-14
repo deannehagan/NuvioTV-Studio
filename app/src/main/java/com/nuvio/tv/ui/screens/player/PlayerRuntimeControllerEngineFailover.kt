@@ -71,6 +71,7 @@ internal fun PlayerRuntimeController.switchToInternalPlayerEngine(
     targetEngine: InternalPlayerEngine,
     reason: String = "manual-switch"
 ) {
+    autoSourceRecovery?.cancel()
     if (currentStreamUrl.isBlank()) return
     if (targetEngine == InternalPlayerEngine.MVP_PLAYER && clearKeysNeedExoPlayer) {
         Log.i(PlayerRuntimeController.TAG, "Engine switch to libmpv skipped: ClearKey HLS stream")

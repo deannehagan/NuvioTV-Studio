@@ -75,7 +75,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
 
     fun ensureInitialized() {
         if (initialized) return
-        Utils.copyAssets(context)
+        prepareMpvAssets(context.filesDir, context.cacheDir, { context.assets.open(it) }, { Log.w("MpvAssets", "Failed to prepare mpv assets", it) })
         initialize(
             configDir = context.filesDir.path,
             cacheDir = context.cacheDir.path
@@ -237,6 +237,19 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     fun demuxerCacheDurationSec(): Double {
         if (!initialized) return 0.0
         return mpv.getPropertyDouble("demuxer-cache-duration") ?: 0.0
+    }
+
+    /** Feeds mpv's download rate to connection-speed learning (core/connection). */
+    fun sampleThroughput(context: Context, streamUrl: String?) {
+        if (!initialized) return
+        com.nuvio.tv.core.connection.PlaybackThroughput.onMpvTick(
+            context = context,
+            streamUrl = streamUrl,
+            bytesPerSecond = mpv.getPropertyDouble("cache-speed")?.toLong() ?: 0L,
+            // A live stream (no duration) only arrives at its own bitrate: it says nothing about the network.
+            isFetching = mpv.getPropertyBoolean("demuxer-cache-idle") == false &&
+                (mpv.getPropertyDouble("duration") ?: 0.0) > 0.0
+        )
     }
 
     fun isCoreIdleNow(): Boolean {

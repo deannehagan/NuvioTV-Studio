@@ -31,6 +31,7 @@ internal class DolbyVisionMatroskaTransformer(
     private val stripRpuOnly: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
     private val zeroDoviLevel5: Boolean = false,
+    private val injectHdr10Sei: Boolean = false,
     private val zeroLevel5Rpu: (sample: ByteArray, offset: Int, len: Int) -> Int = DoviBridge::zeroDoviLevel5NonAllocating,
     private val rpuOutputBuffer: () -> ByteArray = { DoviBridge.rpuOutBuffer },
     private val canInspectRpu: () -> Boolean = DoviBridge::isInspectionAvailable,
@@ -183,7 +184,10 @@ internal class DolbyVisionMatroskaTransformer(
             )
             if (changed) {
                 val stripped = finishScratch()
-                return stripHdr10PlusIfEnabled(stripped, lastTransformedLength, nalUnitLengthFieldLength) ?: stripped
+                val result = stripHdr10PlusIfEnabled(stripped, lastTransformedLength, nalUnitLengthFieldLength) ?: stripped
+                return injectHdr10SeiIfEnabled(
+                    sample, sampleLength, result, lastTransformedLength, profile, nalUnitLengthFieldLength
+                ) ?: result
             }
             return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
         }
@@ -218,6 +222,53 @@ internal class DolbyVisionMatroskaTransformer(
         }
         val dvResult = finishScratch()
         return stripHdr10PlusIfEnabled(dvResult, lastTransformedLength, nalUnitLengthFieldLength) ?: dvResult
+    }
+
+    private var hdr10SeiNals: List<ByteArray>? = null
+    private var hdr10ProbeAttempts = 0
+
+    /**
+     * For a Profile 8 stream whose Dolby Vision data was stripped, adds the HDR10 mastering
+     * metadata taken from the source RPU, unless the base layer already carries it.
+     * Returns null when nothing was added.
+     */
+    private fun injectHdr10SeiIfEnabled(
+        source: ByteArray,
+        sourceLength: Int,
+        data: ByteArray,
+        length: Int,
+        profile: Int?,
+        nalLengthFieldLength: Int
+    ): ByteArray? {
+        if (!injectHdr10Sei || profile != 8) return null
+        val nals = hdr10SeiNals ?: run {
+            if (hdr10ProbeAttempts >= 30) return null
+            hdr10ProbeAttempts++
+            val rpu = findRpuNal(source, sourceLength, nalLengthFieldLength) ?: return null
+            val meta = DoviBridge.getRpuStaticMetadata(source, rpu.first, rpu.second) ?: return null
+            Hdr10SeiInjector.buildSeiNals(meta).takeIf { it.isNotEmpty() }?.also { hdr10SeiNals = it }
+                ?: return null
+        }
+        if (Hdr10SeiInjector.hasHdr10StaticSei(data, length, annexB = false, nalLengthFieldLength = nalLengthFieldLength)) {
+            return null
+        }
+        val injected = Hdr10SeiInjector.injectLengthDelimited(data, length, nalLengthFieldLength, nals)
+        lastTransformedLength = injected.size
+        return injected
+    }
+
+    /** Offset and length of the first RPU NAL (type 62) in a length-delimited sample. */
+    private fun findRpuNal(sample: ByteArray, length: Int, lengthField: Int): Pair<Int, Int>? {
+        var position = 0
+        while (position + lengthField < length) {
+            var size = 0
+            for (i in 0 until lengthField) size = (size shl 8) or (sample[position + i].toInt() and 0xFF)
+            val start = position + lengthField
+            if (size <= 0 || size > length - start) return null
+            if (((sample[start].toInt() shr 1) and 0x3F) == 62) return start to size
+            position = start + size
+        }
+        return null
     }
 
     private fun finishScratch(): ByteArray {

@@ -23,6 +23,17 @@ internal fun autoSyncSettingsItems(enabled: Boolean) {
         enabled = enabled,
     )
 
+    val statusPill by AutoSyncPreferences.statusPill.collectAsStateWithLifecycle()
+    if (checked) {
+        SettingsToggleRow(
+            title = stringResource(R.string.autosync_status_pill_title),
+            subtitle = stringResource(R.string.autosync_status_pill_description),
+            checked = statusPill,
+            onToggle = { AutoSyncPreferences.setStatusPill(context, !statusPill) },
+            enabled = enabled,
+        )
+    }
+
     // Tolerance and search depth only matter while AutoSync is on.
     if (checked) {
         val toleranceMs by AutoSyncPreferences.syncToleranceMs.collectAsStateWithLifecycle()
