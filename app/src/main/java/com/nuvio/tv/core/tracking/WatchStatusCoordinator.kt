@@ -74,7 +74,13 @@ class WatchStatusCoordinator @Inject constructor(
 
     init {
         scope.launch {
-            watchedSeries.fullyWatchedSeriesIds.collect { ids -> guarded { completeSeries(ids) } }
+            var seen: Pair<Int, Set<String>>? = null
+            watchedSeries.fullyWatchedSeriesIds.collect { ids ->
+                val profileId = profileManager.activeProfileId.value
+                val before = seen?.takeIf { it.first == profileId }?.second
+                seen = profileId to ids
+                guarded { completeSeries(profileId, ids, before) }
+            }
         }
         scope.launch {
             delay(FIRST_RETRY_DELAY_MS)
@@ -180,12 +186,16 @@ class WatchStatusCoordinator @Inject constructor(
     /** One watched mark: the title, and the episode when it has one. */
     private fun TrackingMediaReference.historyKey() = "$stableKey|${episode?.season}|${episode?.number}"
 
-    private suspend fun completeSeries(fullyWatched: Set<String>) {
+    /**
+     * Moves series that have just become fully watched to Completed. A series the user moved back to
+     * Watching by hand, say to see it again, stays there: it was already fully watched.
+     */
+    private suspend fun completeSeries(profileId: Int, fullyWatched: Set<String>, before: Set<String>?) {
         if (fullyWatched.isEmpty()) return
-        val profileId = profileManager.activeProfileId.value
         val finished = store.records(profileId).values.filter { record ->
             record.status == WatchStatus.WATCHING && record.contentType == "series" &&
-                record.contentId in fullyWatched
+                record.contentId in fullyWatched &&
+                if (before == null) !record.manual else record.contentId !in before
         }
         finished.forEach { record ->
             put(profileId, record.toLibraryEntryInput(), WatchStatus.COMPLETED, manual = false)
