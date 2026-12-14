@@ -300,7 +300,14 @@ private fun XRayCastSection(
     }
 
     Column(modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus }) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Room for the focused chip to grow without the row cutting it off.
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = 10.dp,
+                vertical = 4.dp
+            )
+        ) {
             itemsIndexed(people, key = { index, member -> member.tmdbId ?: "$index:${member.name}" }) { index, member ->
                 CastChip(
                     member = member,

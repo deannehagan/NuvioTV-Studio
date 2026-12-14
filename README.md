@@ -84,7 +84,11 @@ Optional entries in `local.properties`:
 TMDB_API_KEY=
 RESHAPED_GOOGLE_TV_CLIENT_ID=
 RESHAPED_GOOGLE_TV_CLIENT_SECRET=
+NUVIO_SUPABASE_URL=
+NUVIO_SUPABASE_ANON_KEY=
 ```
+
+Signing in (QR code or email) needs `NUVIO_SUPABASE_URL` and `NUVIO_SUPABASE_ANON_KEY`. Without them the app runs, but cannot sign in. For GitHub Actions builds, add both as repository secrets.
 
 The build writes a universal APK and smaller per-device APKs to `app/build/outputs/apk/full/debug/`. For most Android TVs and sticks, `armeabi-v7a` or `arm64-v8a` is enough.
 

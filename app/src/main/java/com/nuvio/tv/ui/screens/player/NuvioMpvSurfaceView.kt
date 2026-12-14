@@ -213,10 +213,25 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
             // Let mpv choose the default streams for every new media load.
             mpv.setPropertyString("aid", "auto")
             mpv.setPropertyString("sid", "auto")
-            mpv.setPropertyBoolean("sub-visibility", !styledSubtitlesEnabled)
+            applySubtitleVisibility(!styledSubtitlesEnabled)
         }.onFailure {
             Log.w(TAG, "Failed to reset default A/V track selection: ${it.message}")
         }
+    }
+
+    private var subtitlesRequestedVisible = true
+    private var subtitlesHidden = false
+
+    private fun applySubtitleVisibility(visible: Boolean) {
+        subtitlesRequestedVisible = visible
+        mpv.setPropertyBoolean("sub-visibility", visible && !subtitlesHidden)
+    }
+
+    /** Hides subtitles without changing the chosen track, for overlays that cover their area. */
+    fun setSubtitlesHidden(hidden: Boolean) {
+        if (subtitlesHidden == hidden) return
+        subtitlesHidden = hidden
+        if (initialized) applySubtitleVisibility(subtitlesRequestedVisible)
     }
 
     fun setPaused(paused: Boolean) {
@@ -314,7 +329,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
             val styled = enabled && codec != null && codec in MPV_STYLED_SUBTITLE_CODECS
             val sid = mpv.getPropertyString(MPV_SID_PROPERTY)
             if (sid != null && sid != "no" && sid != "false") {
-                mpv.setPropertyBoolean("sub-visibility", !styled)
+                applySubtitleVisibility(!styled)
             }
             if (styled) mpv.getPropertyString("sub-text/ass") ?: mpv.getPropertyString(MPV_SUB_TEXT_PROPERTY) else null
         }.getOrNull()
@@ -692,7 +707,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     fun selectSubtitleTrackById(trackId: Int): Boolean {
         if (!initialized) return false
         return runCatching {
-            mpv.setPropertyBoolean("sub-visibility", !styledSubtitlesEnabled)
+            applySubtitleVisibility(!styledSubtitlesEnabled)
             mpv.setPropertyInt("sid", trackId)
             true
         }.getOrElse {
@@ -705,7 +720,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         if (!initialized) return false
         return runCatching {
             mpv.setPropertyString("sid", "no")
-            mpv.setPropertyBoolean("sub-visibility", false)
+            applySubtitleVisibility(false)
             true
         }.getOrElse {
             Log.w(TAG, "Failed to disable subtitles: ${it.message}")
@@ -732,7 +747,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
                 else ->
                     mpv.command("sub-add", url, "cached")
             }
-            mpv.setPropertyBoolean("sub-visibility", !styledSubtitlesEnabled)
+            applySubtitleVisibility(!styledSubtitlesEnabled)
             true
         }.getOrElse {
             Log.w(TAG, "Failed to add external subtitle: ${it.message}")
@@ -761,7 +776,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
                 safeTitle != null -> mpv.command("sub-add", path, "select", safeTitle)
                 else -> mpv.command("sub-add", path, "select")
             }
-            mpv.setPropertyBoolean("sub-visibility", !styledSubtitlesEnabled)
+            applySubtitleVisibility(!styledSubtitlesEnabled)
             val added = mpv.getPropertyString("sid")?.toIntOrNull()
             if (replaceTrackId != null && replaceTrackId != added) removeSubtitleTrack(replaceTrackId)
             added

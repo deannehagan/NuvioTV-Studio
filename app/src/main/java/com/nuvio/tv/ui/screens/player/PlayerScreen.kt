@@ -1339,6 +1339,7 @@ fun PlayerScreen(
                         subtitleStyle = uiState.effectiveSubtitleStyle,
                         assSubtitleStyle = uiState.effectiveAssSubtitleStyle,
                         subtitleLiftPx = subtitleLiftPx,
+                        subtitlesHidden = pauseOverlayVisible,
                         subtitleTrackKey = subtitleWidthKey.take(2),
                         onSubtitleTextMetricsChanged = { subtitleTextMetrics = it },
                         modifier = Modifier.fillMaxSize()
@@ -1359,6 +1360,7 @@ fun PlayerScreen(
                             subtitleStyle = uiState.effectiveSubtitleStyle,
                             assSubtitleStyle = uiState.effectiveAssSubtitleStyle,
                             subtitleLiftPx = subtitleLiftPx,
+                            subtitlesHidden = pauseOverlayVisible,
                             onBindSubtitleView = viewModel::bindExoSubtitleView,
                             onSubtitleTextMetricsChanged = { subtitleTextMetrics = it },
                             modifier = Modifier.fillMaxSize()
@@ -1366,7 +1368,7 @@ fun PlayerScreen(
                     }
                 }
 
-                if (!postPlayRecommendationState.isVisible) {
+                if (!postPlayRecommendationState.isVisible && !pauseOverlayVisible) {
                     val styledSubtitleCues by viewModel.controller.styledSubtitles.cues.collectAsState()
                     val fallbackSubtitleTextSizePx = with(LocalDensity.current) {
                         (SUBTITLE_BASE_TEXT_SP * renderedSubtitleStyle.size / 100f).sp.toPx()
@@ -2367,6 +2369,7 @@ private fun MpvPlayerSurface(
     assSubtitleStyle: SubtitleStyleSettings,
     subtitleLiftPx: Float,
     subtitleTrackKey: Any?,
+    subtitlesHidden: Boolean,
     onSubtitleTextMetricsChanged: (SubtitleTextMetrics?) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2383,7 +2386,8 @@ private fun MpvPlayerSurface(
 
     AndroidView(
         factory = { mpvView },
-        modifier = modifier.focusProperties { canFocus = false }
+        modifier = modifier.focusProperties { canFocus = false },
+        update = { it.setSubtitlesHidden(subtitlesHidden) }
     )
 
     DisposableEffect(viewModel, mpvView) {
@@ -2445,6 +2449,7 @@ private fun ExoPlayerSurface(
     subtitleStyle: SubtitleStyleSettings,
     assSubtitleStyle: SubtitleStyleSettings,
     subtitleLiftPx: Float,
+    subtitlesHidden: Boolean,
     onBindSubtitleView: (androidx.media3.ui.SubtitleView?) -> Unit = {},
     onSubtitleTextMetricsChanged: (SubtitleTextMetrics?) -> Unit = {},
     modifier: Modifier = Modifier
@@ -2485,6 +2490,11 @@ private fun ExoPlayerSurface(
                 letterboxMaskEnabled && useLibass && libassRenderMode == LibassRenderMode.OVERLAY
             )
             latestBindSubtitleView(it.subtitleView)
+            // The pause screen's text sits where subtitles do.
+            val subtitleVisibility = if (subtitlesHidden) View.INVISIBLE else View.VISIBLE
+            it.subtitleView?.visibility = subtitleVisibility
+            it.findViewById<android.widget.FrameLayout>(R.id.libass_overlay_container_gl)
+                ?.visibility = subtitleVisibility
         }
     )
 
