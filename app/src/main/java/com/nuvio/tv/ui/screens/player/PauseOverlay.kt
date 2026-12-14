@@ -1,5 +1,16 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.screens.player.xray.XRayUiState
+import com.nuvio.tv.ui.screens.player.xray.XRayStatus
+import com.nuvio.tv.ui.screens.player.xray.XRayModels
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -8,17 +19,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +45,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
@@ -47,10 +57,6 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.domain.model.MetaCastMember
-import android.text.format.DateFormat
-import java.util.Date
-import java.util.Locale
-import kotlinx.coroutines.delay
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.util.contentTextDirection
@@ -58,7 +64,7 @@ import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 @Composable
-fun PauseOverlay(
+internal fun PauseOverlay(
     visible: Boolean,
     onClose: () -> Unit,
     title: String,
@@ -69,11 +75,17 @@ fun PauseOverlay(
     year: String?,
     type: String?,
     description: String?,
-    cast: List<MetaCastMember>,
+    xray: XRayUiState,
+    castFocusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    showClock: Boolean = true
+    runtimeMinutes: Int? = null,
+    topEndContent: (@Composable () -> Unit)? = null
 ) {
     var selectedCastMember by remember { mutableStateOf<MetaCastMember?>(null) }
+    var returningFromDetail by remember { mutableStateOf(false) }
+    // A resumed or dismissed overlay starts over on the metadata page next time.
+    LaunchedEffect(visible) { if (!visible) selectedCastMember = null }
 
     PlayerOverlayScaffold(
         visible = visible,
@@ -81,26 +93,30 @@ fun PauseOverlay(
         modifier = modifier,
         captureKeys = false,
         dismissOnBackgroundClick = true,
+        scrim = PlayerOverlayScrim.BOTTOM,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = NuvioTheme.spacing.huge,
             end = NuvioTheme.spacing.huge,
             top = 40.dp,
             bottom = 120.dp
         ),
-        topEndContent = {
-            if (showClock) {
-                PauseOverlayClock()
-            }
-        }
+        topEndContent = topEndContent
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = 620.dp)
+                .onFocusChanged { onFocusChanged(it.hasFocus) },
             verticalArrangement = Arrangement.Bottom
         ) {
             if (selectedCastMember != null) {
                 CastDetailView(
                     member = selectedCastMember!!,
-                    onBack = { selectedCastMember = null }
+                    focusRequester = castFocusRequester,
+                    onBack = {
+                        returningFromDetail = true
+                        selectedCastMember = null
+                    }
                 )
             } else {
                 PauseMetadataView(
@@ -110,40 +126,22 @@ fun PauseOverlay(
                     season = season,
                     episode = episode,
                     year = year,
+                    runtimeMinutes = runtimeMinutes,
                     type = type,
                     description = description,
-                    cast = cast,
+                    xray = xray,
+                    castFocusRequester = castFocusRequester,
                     onCastSelected = { selectedCastMember = it }
                 )
+                if (returningFromDetail) {
+                    LaunchedEffect(Unit) {
+                        returningFromDetail = false
+                        castFocusRequester.requestFocusAfterFrames()
+                    }
+                }
             }
         }
     }
-}
-
-@Composable
-private fun PauseOverlayClock(modifier: Modifier = Modifier) {
-    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    val context = LocalContext.current
-    val formatter = remember(context) { DateFormat.getTimeFormat(context) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            val current = System.currentTimeMillis()
-            nowMillis = current
-            val delayMs = (60_000L - (current % 60_000L)).coerceAtLeast(1_000L)
-            delay(delayMs)
-        }
-    }
-
-    Text(
-        text = formatter.format(Date(nowMillis)),
-        style = MaterialTheme.typography.headlineSmall.copy(
-            fontWeight = FontWeight.Normal,
-            fontSize = 34.sp
-        ),
-        color = Color.White.copy(alpha = 0.95f),
-        modifier = modifier
-    )
 }
 
 @Composable
@@ -154,9 +152,11 @@ private fun PauseMetadataView(
     season: Int?,
     episode: Int?,
     year: String?,
+    runtimeMinutes: Int?,
     type: String?,
     description: String?,
-    cast: List<MetaCastMember>,
+    xray: XRayUiState,
+    castFocusRequester: FocusRequester,
     onCastSelected: (MetaCastMember) -> Unit
 ) {
     Column(
@@ -208,15 +208,18 @@ private fun PauseMetadataView(
                 )
             }
 
-            if (!year.isNullOrBlank()) {
-                val episodeLabel = if (type in listOf("series", "tv") && season != null && episode != null) {
-                    " • " + stringResource(R.string.season_episode_format, season, episode)
-                } else {
-                    ""
-                }
-
+            val episodeLabel = if (type in listOf("series", "tv") && season != null && episode != null) {
+                stringResource(R.string.season_episode_format, season, episode)
+            } else {
+                null
+            }
+            val runtimeLabel = runtimeMinutes?.takeIf { it > 0 }
+                ?.let { stringResource(R.string.pause_runtime_minutes, it) }
+            val metadataLine = listOfNotNull(episodeLabel, year?.takeIf { it.isNotBlank() }, runtimeLabel)
+                .joinToString(" • ")
+            if (metadataLine.isNotEmpty()) {
                 Text(
-                    text = "$year$episodeLabel",
+                    text = metadataLine,
                     style = MaterialTheme.typography.bodyLarge,
                     color = NuvioTheme.colors.TextSecondary,
                     modifier = Modifier.padding(top = NuvioTheme.spacing.sm)
@@ -248,24 +251,12 @@ private fun PauseMetadataView(
                 )
             }
 
-            if (cast.isNotEmpty()) {
+            if (xray.cast.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(20.dp))
-
-                Text(
-                    text = stringResource(R.string.pause_cast_label),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = NuvioTheme.colors.TextTertiary
-                )
-
-                Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    content = {
-                        items(mergePauseCast(cast).take(8)) { member ->
-                            CastChip(member = member, onClick = { onCastSelected(member) })
-                        }
-                    }
+                XRayCastSection(
+                    xray = xray,
+                    focusRequester = castFocusRequester,
+                    onCastSelected = onCastSelected
                 )
             }
         }
@@ -273,41 +264,149 @@ private fun PauseMetadataView(
 }
 
 @Composable
+private fun XRayCastSection(
+    xray: XRayUiState,
+    focusRequester: FocusRequester,
+    onCastSelected: (MetaCastMember) -> Unit
+) {
+    Text(
+        text = stringResource(
+            when (xray.status) {
+                XRayStatus.IN_SCENE -> R.string.xray_in_scene
+                XRayStatus.SCANNING -> R.string.xray_scanning
+                else -> R.string.pause_cast_label
+            }
+        ),
+        style = MaterialTheme.typography.titleSmall,
+        color = NuvioTheme.colors.TextTertiary
+    )
+
+    Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+
+    val actionLabel = when (xray.status) {
+        XRayStatus.AVAILABLE -> stringResource(R.string.xray_enable, XRayModels.downloadSizeMb)
+        XRayStatus.DOWNLOADING ->
+            stringResource(R.string.xray_downloading, (xray.downloadProgress * 100).toInt())
+        XRayStatus.DOWNLOAD_FAILED -> stringResource(R.string.xray_download_failed)
+        else -> null
+    }
+    val people = remember(xray.cast) { mergePauseCast(xray.cast) }
+
+    // Cast or button can be replaced under the focus when matching or a download finishes, and
+    // the remote goes dead if focus is left on nothing.
+    var hasFocus by remember { mutableStateOf(false) }
+    val hadFocus = remember(people, actionLabel == null) { hasFocus }
+    LaunchedEffect(people, actionLabel == null) {
+        if (hadFocus) focusRequester.requestFocusAfterFrames()
+    }
+
+    Column(modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus }) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(people, key = { index, member -> member.tmdbId ?: "$index:${member.name}" }) { index, member ->
+                CastChip(
+                    member = member,
+                    onClick = { onCastSelected(member) },
+                    modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier
+                )
+            }
+        }
+
+        // Below the cast, so the focus target stays put when this button comes and goes.
+        if (actionLabel != null) {
+            Card(
+                onClick = xray.onDownload,
+                colors = CardDefaults.colors(
+                    containerColor = Color.White.copy(alpha = 0.1f),
+                    focusedContainerColor = Color.White.copy(alpha = 0.18f)
+                ),
+                shape = CardDefaults.shape(shape = RoundedCornerShape(999.dp)),
+                modifier = Modifier.padding(top = NuvioTheme.spacing.md)
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Actor photo, name and character. */
+@Composable
 private fun CastChip(
     member: MetaCastMember,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
         onClick = onClick,
+        modifier = modifier,
         colors = CardDefaults.colors(
             containerColor = Color.White.copy(alpha = 0.1f),
             focusedContainerColor = Color.White.copy(alpha = 0.18f)
         ),
-        shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.md))
+        shape = CardDefaults.shape(shape = RoundedCornerShape(999.dp))
     ) {
-        Text(
-            text = member.name,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.12f))
+            ) {
+                if (!member.photo.isNullOrBlank()) {
+                    AsyncImage(
+                        model = member.photo,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Column(modifier = Modifier.widthIn(max = 160.dp)) {
+                Text(
+                    text = member.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!member.character.isNullOrBlank()) {
+                    Text(
+                        text = member.character,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun CastDetailView(
     member: MetaCastMember,
+    focusRequester: FocusRequester,
     onBack: () -> Unit
 ) {
+    LaunchedEffect(member) { focusRequester.requestFocusAfterFrames() }
+
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Bottom
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(focusRequester)
                 .clickable(onClick = onBack)
                 .semantics { role = Role.Button }
                 .padding(bottom = 28.dp),

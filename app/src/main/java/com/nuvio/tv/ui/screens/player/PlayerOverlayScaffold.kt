@@ -8,9 +8,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -28,6 +37,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 
+/** How much of the video an overlay darkens. */
+internal enum class PlayerOverlayScrim {
+    /** Whole screen, for overlays that need to be read on their own. */
+    FULL,
+
+    /** A soft gradient behind bottom content; the upper part of the picture stays clear. */
+    BOTTOM,
+
+    /** Nothing: the content brings its own panel, such as [PlayerSideDrawer]. */
+    NONE
+}
+
+/** Translucent panel on the end edge, so the picture stays visible beside it. */
+@Composable
+internal fun BoxScope.PlayerSideDrawer(
+    width: Dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .fillMaxHeight()
+            .width(width)
+            .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp))
+            .background(Color.Black.copy(alpha = 0.72f))
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        content = content
+    )
+}
+
 @Composable
 internal fun PlayerOverlayScaffold(
     visible: Boolean,
@@ -37,6 +76,7 @@ internal fun PlayerOverlayScaffold(
     dismissOnCenter: Boolean = false,
     dismissOnBackgroundClick: Boolean = false,
     overlayTint: Color = Color.Black.copy(alpha = 0.34f),
+    scrim: PlayerOverlayScrim = PlayerOverlayScrim.FULL,
     contentPadding: PaddingValues = PaddingValues(),
     topEndContent: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -125,12 +165,27 @@ internal fun PlayerOverlayScaffold(
                                 1f to Color.Transparent
                             )
                         )
+                        val bottomGradient = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                0.35f to Color.Transparent,
+                                0.65f to Color.Black.copy(alpha = 0.5f),
+                                1f to Color.Black.copy(alpha = 0.85f)
+                            )
+                        )
                         onDrawBehind {
-                            drawRect(brush = horizontalGradient)
-                            if (overlayTint.alpha > 0f) {
-                                drawRect(color = overlayTint)
+                            when (scrim) {
+                                PlayerOverlayScrim.FULL -> {
+                                    drawRect(brush = horizontalGradient)
+                                    if (overlayTint.alpha > 0f) {
+                                        drawRect(color = overlayTint)
+                                    }
+                                    drawRect(brush = verticalGradient)
+                                }
+
+                                PlayerOverlayScrim.BOTTOM -> drawRect(brush = bottomGradient)
+                                PlayerOverlayScrim.NONE -> Unit
                             }
-                            drawRect(brush = verticalGradient)
                         }
                     }
                     .padding(contentPadding)

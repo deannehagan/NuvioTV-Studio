@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.screens.player.xray.rememberXRayState
 import com.nuvio.tv.ui.util.towardEnd
 import com.nuvio.tv.ui.util.isRtlLayout
 import androidx.compose.runtime.mutableStateMapOf
@@ -34,6 +35,11 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.layout.widthIn
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -239,6 +245,8 @@ fun PlayerScreen(
     val context = LocalContext.current
     val isRtl = isRtlLayout()
     val containerFocusRequester = remember { FocusRequester() }
+    val pauseCastFocusRequester = remember { FocusRequester() }
+    var pauseOverlayHasFocus by remember { mutableStateOf(false) }
     val playPauseFocusRequester = remember { FocusRequester() }
     val progressBarFocusRequester = remember { FocusRequester() }
     val episodesFocusRequester = remember { FocusRequester() }
@@ -668,6 +676,29 @@ fun PlayerScreen(
     // the video surface and its subtitles are never inside this layer.
     val playerControlsDim = Modifier.playerControlsBrightness(uiState.playerControlsBrightness)
 
+    val pauseOverlayVisible = uiState.showPauseOverlay && uiState.error == null &&
+        !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible
+    val xray = rememberXRayState(
+        active = pauseOverlayVisible && !uiState.isPlaying,
+        episodeKey = "${viewModel.controller.contentId}:${uiState.currentSeason}:${uiState.currentEpisode}",
+        fallbackCast = uiState.castMembers,
+        episodeCast = { viewModel.controller.fetchPausedEpisodeCast() },
+        videoView = {
+            if (viewModel.uiState.value.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER) {
+                viewModel.controller.mpvView
+            } else {
+                viewModel.controller.exoPlayerView?.videoSurfaceView
+            }
+        }
+    )
+    LaunchedEffect(pauseOverlayVisible) {
+        // Focus inside the overlay goes away with it, and the player needs the keys back.
+        if (!pauseOverlayVisible && pauseOverlayHasFocus) {
+            pauseOverlayHasFocus = false
+            runCatching { containerFocusRequester.requestFocus() }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -887,11 +918,27 @@ fun PlayerScreen(
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     if (uiState.showPauseOverlay) {
                         when (keyEvent.nativeKeyEvent.keyCode) {
+                            // The arrows move into and around the cast row instead of closing.
+                            KeyEvent.KEYCODE_DPAD_UP,
+                            KeyEvent.KEYCODE_DPAD_DOWN,
+                            KeyEvent.KEYCODE_DPAD_LEFT,
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                if (pauseOverlayHasFocus) return@onKeyEvent false
+                                if (xray.cast.isEmpty() ||
+                                    runCatching { pauseCastFocusRequester.requestFocus() }.isFailure
+                                ) {
+                                    viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay)
+                                }
+                            }
                             KeyEvent.KEYCODE_DPAD_CENTER,
                             KeyEvent.KEYCODE_ENTER,
                             KeyEvent.KEYCODE_NUMPAD_ENTER,
                             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                             KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                                val isSelectKey = keyEvent.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY &&
+                                    keyEvent.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                                // Select belongs to the focused cast chip.
+                                if (isSelectKey && pauseOverlayHasFocus) return@onKeyEvent false
                                 // Resume directly from pause overlay in one click.
                                 viewModel.onEvent(PlayerEvent.OnSetPlaybackPaused(paused = false))
                             }
@@ -1406,9 +1453,12 @@ fun PlayerScreen(
             )
         }
 
+        val pauseDurationMs by remember(viewModel) {
+            viewModel.playbackTimeline.map { if (it.isLive) 0L else it.duration }.distinctUntilChanged()
+        }.collectAsState(initial = 0L)
+
         PauseOverlay(
-            visible = uiState.showPauseOverlay && uiState.error == null &&
-                !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
+            visible = pauseOverlayVisible,
             onClose = { viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay) },
             title = uiState.title,
             logo = uiState.logo,
@@ -1418,8 +1468,15 @@ fun PlayerScreen(
             year = uiState.releaseYear,
             type = uiState.contentType,
             description = uiState.description,
-            cast = uiState.castMembers,
-            showClock = !uiState.isLive,
+            xray = xray,
+            castFocusRequester = pauseCastFocusRequester,
+            onFocusChanged = { pauseOverlayHasFocus = it },
+            runtimeMinutes = (pauseDurationMs / 60_000L).toInt(),
+            topEndContent = if (uiState.isLive) {
+                null
+            } else {
+                { PlayerClockOverlayHost(viewModel = viewModel, playbackSpeed = uiState.playbackSpeed) }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.5f)
@@ -2166,6 +2223,21 @@ fun PlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.6f)
+                .then(playerControlsDim)
+        )
+
+        val clockOnScreen = showClockOverlayForSyncPill(uiState, playerControlsVisible)
+        SubtitleSyncStatusPill(
+            subtitleUrl = uiState.selectedAddonSubtitle?.url,
+            hidden = uiState.error != null || uiState.showSubtitleOverlay || uiState.showAudioOverlay ||
+                uiState.showEpisodesPanel || uiState.showSourcesPanel || uiState.showChaptersPanel ||
+                uiState.showPartyPanel || uiState.showSubtitleStylePanel ||
+                postPlayRecommendationState.isVisible,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                // Below the clock while that is on screen.
+                .padding(top = if (clockOnScreen) 80.dp else NuvioTheme.spacing.xl, end = 28.dp)
+                .zIndex(2.8f)
                 .then(playerControlsDim)
         )
 
@@ -2969,14 +3041,29 @@ private fun PlayerControlsOverlay(
                         uiState.title
                     }
 
-                    Text(
-                        text = displayName,
-                        modifier = Modifier.reportRightEdge("name", titleRights),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    var logoFailed by remember(uiState.logo) { mutableStateOf(false) }
+                    if (!uiState.logo.isNullOrBlank() && !logoFailed) {
+                        AsyncImage(
+                            model = uiState.logo,
+                            contentDescription = displayName,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.BottomStart,
+                            onError = { logoFailed = true },
+                            modifier = Modifier
+                                .height(64.dp)
+                                .widthIn(max = 280.dp)
+                                .reportRightEdge("name", titleRights)
+                        )
+                    } else {
+                        Text(
+                            text = displayName,
+                            modifier = Modifier.reportRightEdge("name", titleRights),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
                     if (uiState.currentSeason != null && uiState.currentEpisode != null) {
                         val seasonEpisodeCode = stringResource(
@@ -3087,6 +3174,7 @@ private fun PlayerControlsOverlay(
                         iconPainter = if (canPause) customPausePainter else customPlayPainter,
                         contentDescription = if (canPause) stringResource(R.string.cd_pause) else stringResource(R.string.cd_play),
                         onClick = onPlayPause,
+                        label = if (canPause) stringResource(R.string.cd_pause) else stringResource(R.string.cd_play),
                         focusRequester = playPauseFocusRequester,
                         upFocusRequester = progressUpTarget,
                         onDownKey = onHideControls,
@@ -3413,7 +3501,8 @@ private fun ControlButton(
     enabled: Boolean = true,
     onDownKey: (() -> Unit)? = null,
     onFocused: (() -> Unit)? = null,
-    contentColor: Color = Color.White
+    contentColor: Color = Color.White,
+    label: String? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -3422,7 +3511,8 @@ private fun ControlButton(
         onLongClick = onLongClick,
         enabled = enabled,
         modifier = Modifier
-            .size(NuvioTheme.spacing.xxxl)
+            .height(NuvioTheme.spacing.xxxl)
+            .width(if (label != null) 120.dp else NuvioTheme.spacing.xxxl)
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester)
                 else Modifier
@@ -3460,25 +3550,35 @@ private fun ControlButton(
                 if (it.isFocused) onFocused?.invoke()
             },
         colors = IconButtonDefaults.colors(
-            containerColor = Color.Transparent,
+            containerColor = if (label != null) Color.White.copy(alpha = 0.16f) else Color.Transparent,
             focusedContainerColor = Color.White,
             contentColor = contentColor,
             focusedContentColor = Color.Black
         ),
         shape = IconButtonDefaults.shape(shape = CircleShape)
     ) {
-        if (iconPainter != null) {
-            Icon(
-                painter = iconPainter,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(NuvioTheme.spacing.xl)
-            )
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(28.dp)
-            )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // The label names the button, so the icon beside it stays silent.
+            val iconDescription = contentDescription.takeIf { label == null }
+            if (iconPainter != null) {
+                Icon(
+                    painter = iconPainter,
+                    contentDescription = iconDescription,
+                    modifier = Modifier.size(NuvioTheme.spacing.xl)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = iconDescription,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            if (label != null) {
+                Text(text = label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            }
         }
     }
 }
@@ -3769,10 +3869,12 @@ private fun PlayerClockOverlay(
         "--:--"
     }
 
-    Column(
+    Row(
         modifier = Modifier
-            .padding(horizontal = NuvioTheme.spacing.xxs, vertical = NuvioTheme.spacing.xxs),
-        horizontalAlignment = Alignment.End
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = timeFormatter.format(Date(nowMs)),
@@ -3784,13 +3886,22 @@ private fun PlayerClockOverlay(
         )
         if (!isLive) {
             Text(
+                text = "|",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                color = Color.White.copy(alpha = 0.3f)
+            )
+            Text(
                 text = stringResource(R.string.player_ends_at, endTimeText),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.sp),
-                color = Color.White.copy(alpha = 0.78f)
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                color = Color.White.copy(alpha = 0.7f)
             )
         }
     }
 }
+
+/** Whether a clock is drawn top-end, by the controls or by the pause screen. */
+private fun showClockOverlayForSyncPill(uiState: PlayerUiState, controlsVisible: Boolean): Boolean =
+    !uiState.isLive && (uiState.showPauseOverlay || (controlsVisible && uiState.osdClockEnabled))
 
 @Composable
 private fun PlayerClockOverlayHost(viewModel: PlayerViewModel, playbackSpeed: Float) {

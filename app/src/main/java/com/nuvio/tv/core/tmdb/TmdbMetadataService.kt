@@ -18,6 +18,8 @@ import com.nuvio.tv.data.remote.api.TmdbRecommendationResult
 import com.nuvio.tv.data.remote.api.TmdbVideoResult
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.MetaCastMember
+import com.nuvio.tv.domain.model.TvAppearance
+import com.nuvio.tv.domain.model.EpisodeAppearance
 import com.nuvio.tv.domain.model.MetaCompany
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.MetaTrailer
@@ -46,6 +48,8 @@ private const val TMDB_SEASON_REQUEST_CONCURRENCY = 4
 private val YOUTUBE_VIDEO_ID_REGEX = Regex("^[a-zA-Z0-9_-]{11}$")
 private const val TMDB_TALK_GENRE_ID = 10767
 private val TALK_SHOW_HOST_CHARACTER_REGEX = Regex("\\b(co-?)?host(s|ess)?\\b", RegexOption.IGNORE_CASE)
+
+private const val MAX_CREDITS_PER_SERIES = 4
 
 @Singleton
 class TmdbMetadataService(
@@ -1407,7 +1411,10 @@ class TmdbMetadataService(
                     profilePhoto = buildImageUrl(person.profilePath, "w500"),
                     knownFor = person.knownForDepartment?.takeIf { it.isNotBlank() },
                     movieCredits = movieCredits,
-                    tvCredits = tvCredits
+                    tvCredits = tvCredits,
+                    tvCreditIds = credits?.cast.orEmpty()
+                        .filter { it.mediaType == "tv" && it.creditId != null }
+                        .groupBy({ "tmdb:${it.id}" }, { it.creditId!! })
                 )
                 personCache[cacheKey] = detail
                 detail
@@ -1416,6 +1423,76 @@ class TmdbMetadataService(
                 null
             }
         }
+
+    /**
+     * The episodes and seasons behind a person's acting credits on one series. A person with
+     * several roles has several credit ids; they are merged. Null when nothing could be loaded.
+     */
+    suspend fun fetchTvAppearance(creditIds: List<String>, language: String = "en"): TvAppearance? =
+        withContext(ioDispatcher) {
+            val normalizedLanguage = normalizeTmdbLanguage(language)
+            val media = creditIds.take(MAX_CREDITS_PER_SERIES).mapNotNull { creditId ->
+                try {
+                    tmdbApi.getCreditDetails(creditId, TMDB_API_KEY, normalizedLanguage).body()?.media
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to fetch credit details: ${e.message}")
+                    null
+                }
+            }
+            if (media.isEmpty()) return@withContext null
+            val episodes = media.flatMap { it.episodes.orEmpty() }
+                .mapNotNull { episode ->
+                    EpisodeAppearance(
+                        season = episode.seasonNumber ?: return@mapNotNull null,
+                        episode = episode.episodeNumber ?: return@mapNotNull null,
+                        title = episode.name?.takeIf { it.isNotBlank() }
+                    )
+                }
+                .distinctBy { it.season to it.episode }
+                .sortedWith(compareBy({ it.season }, { it.episode }))
+            val listedSeasons = episodes.map { it.season }.toSet()
+            TvAppearance(
+                episodes = episodes,
+                seasons = media.flatMap { it.seasons.orEmpty() }
+                    .mapNotNull { it.seasonNumber }
+                    .filter { it !in listedSeasons }
+                    .distinct()
+                    .sorted(),
+                characters = media.mapNotNull { it.character?.takeIf(String::isNotBlank) }.distinct()
+            )
+        }
+
+    /** Actors credited on one episode (regulars, then guest stars), for the pause screen's X-Ray. */
+    suspend fun fetchEpisodeCast(
+        tmdbId: Int,
+        season: Int,
+        episode: Int,
+        language: String = "en"
+    ): List<MetaCastMember> = withContext(ioDispatcher) {
+        try {
+            val credits = tmdbApi.getTvEpisodeCredits(
+                tmdbId, season, episode, TMDB_API_KEY, normalizeTmdbLanguage(language)
+            ).body()
+            (credits?.cast.orEmpty() + credits?.guestStars.orEmpty())
+                .mapNotNull { actor ->
+                    val name = actor.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    MetaCastMember(
+                        name = name,
+                        character = actor.character?.takeIf { it.isNotBlank() },
+                        photo = buildImageUrl(actor.profilePath, "w185"),
+                        tmdbId = actor.id
+                    )
+                }
+                .distinctBy { it.tmdbId ?: it.name }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to fetch episode cast: ${e.message}")
+            emptyList()
+        }
+    }
 
     private fun shouldPreferCrewCredits(knownForDepartment: String?): Boolean {
         val department = knownForDepartment?.trim()?.lowercase() ?: return false

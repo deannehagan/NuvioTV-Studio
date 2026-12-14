@@ -70,6 +70,15 @@ interface TmdbApi {
         @Query("language") language: String? = null
     ): Response<TmdbCreditsResponse>
 
+    @GET("tv/{tv_id}/season/{season_number}/episode/{episode_number}/credits")
+    suspend fun getTvEpisodeCredits(
+        @Path("tv_id") tvId: Int,
+        @Path("season_number") seasonNumber: Int,
+        @Path("episode_number") episodeNumber: Int,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null
+    ): Response<TmdbEpisodeCreditsResponse>
+
     @GET("tv/{tv_id}/aggregate_credits")
     suspend fun getTvAggregateCredits(
         @Path("tv_id") tvId: Int,
@@ -140,6 +149,13 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
         @Query("language") language: String? = null
     ): Response<TmdbPersonResponse>
+
+    @GET("credit/{credit_id}")
+    suspend fun getCreditDetails(
+        @Path("credit_id") creditId: String,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null
+    ): Response<TmdbCreditDetailsResponse>
 
     @GET("person/{person_id}/combined_credits")
     suspend fun getPersonCombinedCredits(
@@ -451,6 +467,12 @@ data class TmdbCreditsResponse(
 )
 
 @JsonClass(generateAdapter = true)
+data class TmdbEpisodeCreditsResponse(
+    @Json(name = "cast") val cast: List<TmdbCastMember>? = null,
+    @Json(name = "guest_stars") val guestStars: List<TmdbCastMember>? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class TmdbAggregateCreditsResponse(
     @Json(name = "cast") val cast: List<TmdbAggregateCastMember>? = null,
     @Json(name = "crew") val crew: List<TmdbAggregateCrewMember>? = null
@@ -737,7 +759,32 @@ data class TmdbPersonCreditCast(
     @Json(name = "vote_average") val voteAverage: Double? = null,
     @Json(name = "vote_count") val voteCount: Int? = null,
     @Json(name = "overview") val overview: String? = null,
-    @Json(name = "genre_ids") val genreIds: List<Int>? = null
+    @Json(name = "genre_ids") val genreIds: List<Int>? = null,
+    @Json(name = "credit_id") val creditId: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbCreditDetailsResponse(
+    @Json(name = "media") val media: TmdbCreditMedia? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbCreditMedia(
+    @Json(name = "character") val character: String? = null,
+    @Json(name = "episodes") val episodes: List<TmdbCreditEpisode>? = null,
+    @Json(name = "seasons") val seasons: List<TmdbCreditSeason>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbCreditEpisode(
+    @Json(name = "season_number") val seasonNumber: Int? = null,
+    @Json(name = "episode_number") val episodeNumber: Int? = null,
+    @Json(name = "name") val name: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbCreditSeason(
+    @Json(name = "season_number") val seasonNumber: Int? = null
 )
 
 @JsonClass(generateAdapter = true)

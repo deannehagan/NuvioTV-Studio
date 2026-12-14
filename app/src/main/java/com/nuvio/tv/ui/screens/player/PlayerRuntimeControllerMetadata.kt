@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.domain.model.MetaCastMember
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.local.AutoSkipSegmentType
@@ -15,6 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+private const val NEXT_EPISODE_PRELOAD_LEAD_MS = 90_000L
 
 internal fun PlayerRuntimeController.fetchMetaDetails(id: String?, type: String?) {
     if (id.isNullOrBlank() || type.isNullOrBlank()) return
@@ -391,8 +394,8 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
 
     // Preload: start fetching sources for next episode before the button appears.
     if (preloadNextEpisodeSourcesSetting && !nextEpisodePreloadTriggered && state.nextEpisode != null) {
-        val preloadLeadMs = maxOf(streamAutoPlayTimeoutSecondsSetting.toLong() * 1_000L, 10_000L)
-            .coerceAtMost(30_000L)
+        // Early enough for slow addons to have answered before the next episode is asked for.
+        val preloadLeadMs = NEXT_EPISODE_PRELOAD_LEAD_MS
         val shouldPreloadByCard = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
             positionMs = positionMs + preloadLeadMs,
             durationMs = effectiveDuration,
@@ -598,4 +601,16 @@ internal fun PlayerRuntimeController.fetchParentalGuide(id: String?, type: Strin
             tryShowParentalGuide()
         }
     }
+}
+
+/** The actors credited on the playing episode; empty for films and when TMDB has no match. */
+internal suspend fun PlayerRuntimeController.fetchPausedEpisodeCast(): List<MetaCastMember> {
+    val id = contentId ?: return emptyList()
+    val type = contentType?.takeIf { it.lowercase() in listOf("series", "tv") } ?: return emptyList()
+    val season = _uiState.value.currentSeason ?: return emptyList()
+    val episode = _uiState.value.currentEpisode ?: return emptyList()
+    val tmdbId = runCatching { tmdbService.ensureTmdbId(id, type) }.getOrNull()?.toIntOrNull()
+        ?: return emptyList()
+    val language = tmdbSettingsDataStore.settings.first().language
+    return tmdbMetadataService.fetchEpisodeCast(tmdbId, season, episode, language)
 }

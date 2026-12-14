@@ -8,14 +8,19 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
+import com.nuvio.tv.domain.model.TvAppearance
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+private const val APPEARANCE_DEBOUNCE_MS = 300L
 
 @HiltViewModel
 class CastDetailViewModel @Inject constructor(
@@ -59,6 +64,28 @@ class CastDetailViewModel @Inject constructor(
         viewModelScope.launch {
             watchProgressRepository.observeWatchedMovieIds()
                 .collect { ids -> _watchedMovieIds.value = ids }
+        }
+    }
+
+    private val _tvAppearances = MutableStateFlow<Map<String, TvAppearance?>>(emptyMap())
+    /** Loaded appearances per series; a null value means TMDB could not say. */
+    val tvAppearances: StateFlow<Map<String, TvAppearance?>> = _tvAppearances.asStateFlow()
+
+    private var appearanceJob: Job? = null
+
+    /** Loads where this person appears in [itemId] once it has held focus for a moment. */
+    fun onCreditFocused(itemId: String) {
+        appearanceJob?.cancel()
+        if (_tvAppearances.value[itemId] != null) return
+        val person = (_uiState.value as? CastDetailUiState.Success)?.personDetail ?: return
+        val creditIds = person.tvCreditIds[itemId] ?: return
+        appearanceJob = viewModelScope.launch {
+            delay(APPEARANCE_DEBOUNCE_MS)
+            val appearance = tmdbMetadataService.fetchTvAppearance(
+                creditIds = creditIds,
+                language = tmdbSettingsDataStore.settings.first().language
+            )
+            _tvAppearances.value = _tvAppearances.value + (itemId to appearance)
         }
     }
 

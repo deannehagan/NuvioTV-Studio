@@ -82,9 +82,9 @@ internal fun SubtitleSyncSidePanel(
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(520.dp)
+            .width(420.dp)
             .clip(RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg))
-            .background(NuvioTheme.colors.BackgroundElevated)
+            .background(NuvioTheme.colors.BackgroundElevated.copy(alpha = 0.86f))
             .focusProperties { onExit = { if (trapFocus) cancelFocusChange() } }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent

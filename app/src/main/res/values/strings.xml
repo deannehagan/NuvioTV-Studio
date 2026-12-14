@@ -3658,4 +3658,19 @@
         <item quantity="one">%d clip</item>
         <item quantity="other">%d clips</item>
     </plurals>
+    <string name="subtitle_sync_pill_syncing">Syncing subtitles…</string>
+    <string name="subtitle_sync_pill_synced">Subtitles synced</string>
+    <string name="subtitle_sync_pill_in_sync">Subtitles already in sync</string>
+    <string name="subtitle_sync_pill_no_fit">Subtitles may not match. Try another track.</string>
+    <string name="subtitle_sync_pill_no_reference">Couldn\'t sync subtitles</string>
+    <string name="subtitle_sync_pill_failed">Subtitle sync failed. Try another track.</string>
+    <string name="subtitle_drawer_manual_sync">Manual sync (0.5s steps)</string>
+    <string name="subtitle_drawer_settings">Subtitle settings</string>
+    <string name="pause_runtime_minutes">%1$d min</string>
+    <string name="xray_in_scene">X-Ray · In this scene</string>
+    <string name="xray_scanning">X-Ray · Identifying faces…</string>
+    <string name="xray_enable">Turn on X-Ray (%1$d MB download)</string>
+    <string name="xray_downloading">Downloading X-Ray… %1$d%%</string>
+    <string name="xray_download_failed">Download failed. Try again</string>
+    <string name="cast_detail_no_episodes">TMDB lists no episodes for this credit</string>
 </resources>

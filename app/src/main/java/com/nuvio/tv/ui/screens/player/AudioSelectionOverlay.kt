@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -173,75 +172,54 @@ internal fun AudioSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
-        contentPadding = PaddingValues(start = 44.dp, end = 44.dp, top = 28.dp, bottom = 64.dp)
+        scrim = PlayerOverlayScrim.NONE
     ) {
-        Column(
-            modifier = Modifier
-                .width(724.dp)
-                .align(Alignment.BottomStart)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.Bottom
-        ) {
+        PlayerSideDrawer(width = 320.dp) {
             Text(
                 text = stringResource(R.string.audio_dialog_title),
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
-            ) {
-                Column(modifier = Modifier.width(444.dp)) {
-                    AudioTracksContent(
-                        tracks = tracks,
-                        selectedIndex = selectedIndex,
-                        listState = listState,
-                        initialFocusRequester = tracksFocusRequester,
-                        rightFocusRequester = when {
-                            canDecreaseDelay -> delayMinusFocusRequester
-                            canIncreaseDelay -> delayPlusFocusRequester
-                            canDecreaseAmp -> ampMinusFocusRequester
-                            canIncreaseAmp -> ampPlusFocusRequester
-                            canDecreaseCenterMix -> centerMinusFocusRequester
-                            canIncreaseCenterMix -> centerPlusFocusRequester
-                            else -> persistFocusRequester
-                        },
-                        onTrackFocused = { lastFocusedAudioIndex = it },
-                        onTrackSelected = onTrackSelected
-                    )
-                }
-                Column(modifier = Modifier.width(268.dp)) {
-                    AudioControlsContent(
-                        audioDelayMs = audioDelayMs,
-                        audioAmplificationDb = audioAmplificationDb,
-                        isAmplificationAvailable = isAmplificationAvailable,
-                        centerMixLevelDb = centerMixLevelDb,
-                        isCenterMixAvailable = isCenterMixAvailable,
-                        nightMode = nightMode,
-                        isNightModeAvailable = isNightModeAvailable,
-                        persistAmplification = persistAmplification,
-                        delayMinusFocusRequester = delayMinusFocusRequester,
-                        delayPlusFocusRequester = delayPlusFocusRequester,
-                        ampMinusFocusRequester = ampMinusFocusRequester,
-                        ampPlusFocusRequester = ampPlusFocusRequester,
-                        centerMinusFocusRequester = centerMinusFocusRequester,
-                        centerPlusFocusRequester = centerPlusFocusRequester,
-                        nightModeFocusRequester = nightModeFocusRequester,
-                        persistFocusRequester = persistFocusRequester,
-                        leftFocusRequester = tracksFocusRequester,
-                        onAudioDelayChange = onAudioDelayChange,
-                        onAmplificationChange = { nextDb, focusTarget ->
-                            pendingControlFocusTarget = focusTarget
-                            onAmplificationChange(nextDb)
-                        },
-                        onCenterMixLevelChange = onCenterMixLevelChange,
-                        onNightModeChange = onNightModeChange,
-                        onPersistAmplificationChange = onPersistAmplificationChange
-                    )
-                }
+            AudioTracksContent(
+                tracks = tracks,
+                selectedIndex = selectedIndex,
+                listState = listState,
+                initialFocusRequester = tracksFocusRequester,
+                onTrackFocused = { lastFocusedAudioIndex = it },
+                onTrackSelected = onTrackSelected
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                AudioControlsContent(
+                    audioDelayMs = audioDelayMs,
+                    audioAmplificationDb = audioAmplificationDb,
+                    isAmplificationAvailable = isAmplificationAvailable,
+                    centerMixLevelDb = centerMixLevelDb,
+                    isCenterMixAvailable = isCenterMixAvailable,
+                    nightMode = nightMode,
+                    isNightModeAvailable = isNightModeAvailable,
+                    persistAmplification = persistAmplification,
+                    delayMinusFocusRequester = delayMinusFocusRequester,
+                    delayPlusFocusRequester = delayPlusFocusRequester,
+                    ampMinusFocusRequester = ampMinusFocusRequester,
+                    ampPlusFocusRequester = ampPlusFocusRequester,
+                    centerMinusFocusRequester = centerMinusFocusRequester,
+                    centerPlusFocusRequester = centerPlusFocusRequester,
+                    nightModeFocusRequester = nightModeFocusRequester,
+                    persistFocusRequester = persistFocusRequester,
+                    // The tracks sit above the controls, so there is nothing to the side.
+                    leftFocusRequester = FocusRequester.Default,
+                    onAudioDelayChange = onAudioDelayChange,
+                    onAmplificationChange = { nextDb, focusTarget ->
+                        pendingControlFocusTarget = focusTarget
+                        onAmplificationChange(nextDb)
+                    },
+                    onCenterMixLevelChange = onCenterMixLevelChange,
+                    onNightModeChange = onNightModeChange,
+                    onPersistAmplificationChange = onPersistAmplificationChange
+                )
             }
         }
     }
@@ -253,7 +231,6 @@ private fun AudioTracksContent(
     selectedIndex: Int,
     listState: androidx.compose.foundation.lazy.LazyListState,
     initialFocusRequester: FocusRequester,
-    rightFocusRequester: FocusRequester,
     onTrackFocused: (Int) -> Unit,
     onTrackSelected: (Int) -> Unit
 ) {
@@ -272,7 +249,7 @@ private fun AudioTracksContent(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
         modifier = Modifier
-            .heightIn(max = 620.dp)
+            .heightIn(max = 220.dp)
             .fillMaxWidth()
             // A held key repeats faster than a slow box moves focus here over playback, which
             // starves frames: the list freezes, then jumps on release.
@@ -284,7 +261,6 @@ private fun AudioTracksContent(
                 isSelected = track.index == selectedIndex,
                 onFocused = { onTrackFocused(track.index) },
                 onClick = { onTrackSelected(track.index) },
-                rightFocusRequester = rightFocusRequester,
                 focusRequester = if (
                     track.index == selectedIndex || (selectedIndex < 0 && track == tracks.firstOrNull())
                 ) {
@@ -303,7 +279,6 @@ private fun AudioTrackCard(
     isSelected: Boolean,
     onFocused: () -> Unit,
     onClick: () -> Unit,
-    rightFocusRequester: FocusRequester,
     focusRequester: FocusRequester?
 ) {
     val metadata = listOfNotNull(
@@ -321,7 +296,6 @@ private fun AudioTrackCard(
                 this.selected = isSelected
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .focusProperties { end = rightFocusRequester }
             .onFocusChanged { if (it.isFocused) onFocused() },
         colors = CardDefaults.colors(
             containerColor = if (isSelected) NuvioTheme.colors.Secondary else Color.Transparent,

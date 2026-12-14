@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,6 +92,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.TvAppearance
 import com.nuvio.tv.domain.model.PersonDetail
 import com.nuvio.tv.ui.components.GridContentCard
 import com.nuvio.tv.ui.components.PosterCardStyle
@@ -149,6 +151,8 @@ fun CastDetailScreen(
                 is CastDetailUiState.Success -> {
                     CastDetailContent(
                         person = state.personDetail,
+                        tvAppearances = viewModel.tvAppearances.collectAsState().value,
+                        onCreditFocused = viewModel::onCreditFocused,
                         isBiographyExpanded = isBiographyExpanded,
                         onBiographyExpandedChange = { isBiographyExpanded = it },
                         onNavigateToDetail = onNavigateToDetail,
@@ -178,6 +182,8 @@ fun CastDetailScreen(
 @Composable
 private fun CastDetailContent(
     person: PersonDetail,
+    tvAppearances: Map<String, TvAppearance?>,
+    onCreditFocused: (String) -> Unit,
     isBiographyExpanded: Boolean,
     onBiographyExpandedChange: (Boolean) -> Unit,
     onNavigateToDetail: (itemId: String, itemType: String, addonBaseUrl: String?) -> Unit,
@@ -214,6 +220,8 @@ private fun CastDetailContent(
         filmographyFilter == FilmographyFilter.SERIES -> seriesCredits
         else -> allCredits
     }
+    var focusedCreditId by remember(person.tmdbId) { mutableStateOf<String?>(null) }
+    val focusedSeries = visibleCredits.firstOrNull { it.id == focusedCreditId && it.apiType != "movie" }
     // Initial focus goes to the first poster once per screen visit, not on every filter change.
     val hasRequestedInitialFocus = remember { mutableStateOf(false) }
 
@@ -321,6 +329,15 @@ private fun CastDetailContent(
                                     onSelect = { filmographyFilter = it }
                                 )
                             }
+                            if (seriesCredits.isNotEmpty()) {
+                                FocusedSeriesAppearance(
+                                    series = focusedSeries,
+                                    appearance = focusedSeries?.let { tvAppearances[it.id] },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(start = NuvioTheme.spacing.lg)
+                                )
+                            }
                         }
                         // Recreate the row per filter so it starts scrolled to the beginning.
                         key(filmographyFilter) {
@@ -339,6 +356,10 @@ private fun CastDetailContent(
                                 },
                                 onItemLongPress = { item ->
                                     posterOptions.show(item, null)
+                                },
+                                onItemFocused = { item ->
+                                    focusedCreditId = item.id
+                                    if (item.apiType != "movie") onCreditFocused(item.id)
                                 },
                                 isItemWatched = isItemWatched
                             )
@@ -587,7 +608,7 @@ private fun HeroSection(
 private fun SectionHeader(
     title: String,
     count: Int,
-    trailingContent: @Composable () -> Unit = {}
+    trailingContent: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -617,6 +638,33 @@ private fun SectionHeader(
         Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
         trailingContent()
     }
+}
+
+/** The episodes of the focused series this person is in. Keeps its height when empty. */
+@Composable
+private fun FocusedSeriesAppearance(
+    series: MetaPreview?,
+    appearance: TvAppearance?,
+    modifier: Modifier = Modifier
+) {
+    val seasonFormat = stringResource(R.string.episodes_season)
+    val noEpisodes = stringResource(R.string.cast_detail_no_episodes)
+    val text = if (series == null || appearance == null) {
+        ""
+    } else {
+        val summary = formatTvAppearance(appearance) { seasonFormat.format(it) }.ifEmpty { noEpisodes }
+        val role = appearance.characters.joinToString(", ")
+        listOf(series.name, role).filter { it.isNotBlank() }.joinToString(" · ") + "\n" + summary
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = NuvioTheme.colors.TextSecondary,
+        minLines = 3,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
 }
 
 private enum class FilmographyFilter { ALL, MOVIES, SERIES }
@@ -670,6 +718,7 @@ private fun FilmographyRow(
     onRestoreFocusHandled: () -> Unit = {},
     onItemClick: (MetaPreview) -> Unit,
     onItemLongPress: (MetaPreview) -> Unit = {},
+    onItemFocused: (MetaPreview) -> Unit = {},
     isItemWatched: (MetaPreview) -> Boolean = { false }
 ) {
     val restoreFocusRequester = remember { FocusRequester() }
@@ -734,6 +783,7 @@ private fun FilmographyRow(
                 showLabel = true,
                 focusRequester = itemFocusRequester,
                 onFocused = {
+                    onItemFocused(item)
                     if (isRestoreTarget && restoreFocusToken > 0) {
                         onRestoreFocusHandled()
                         restorePending = false

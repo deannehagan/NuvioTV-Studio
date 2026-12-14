@@ -546,6 +546,9 @@ dependencies {
     implementation(libs.media3.exoplayer.smoothstreaming)
     implementation(libs.media3.exoplayer.rtsp)
     implementation(libs.media3.decoder)
+
+    // Face detection and matching for the pause screen's X-Ray
+    implementation(libs.opencv)
     implementation(libs.media3.session)
     implementation(libs.media3.container)
     implementation("androidx.media3:media3-effect:1.8.0")

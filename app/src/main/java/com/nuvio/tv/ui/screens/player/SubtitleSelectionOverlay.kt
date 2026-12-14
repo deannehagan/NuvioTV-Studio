@@ -7,15 +7,18 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.util.Log
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -96,6 +100,12 @@ private const val SubtitleUnknownLanguageKey = "__unknown__"
 private const val SubtitleFocusTag = "SubtitleFocus"
 
 private const val RailFadeDurationMs = 120
+
+private val SubtitleRailWidth = 280.dp
+private val SubtitleRailGap = 24.dp
+
+/** Coarser than the delay card's steps, for quick correction from the first drawer page. */
+private const val SubtitleDrawerDelayStepMs = 500
 
 @Composable
 internal fun SubtitleSelectionOverlay(
@@ -425,7 +435,7 @@ internal fun SubtitleSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
-        contentPadding = PaddingValues(start = 52.dp, end = 52.dp, top = 36.dp, bottom = 76.dp)
+        scrim = PlayerOverlayScrim.NONE
     ) {
         LaunchedEffect(visible) {
             if (!visible) return@LaunchedEffect
@@ -497,15 +507,40 @@ internal fun SubtitleSelectionOverlay(
             pendingStyleFocusKey = null
         }
 
-        Column(verticalArrangement = Arrangement.Bottom) {
+        // The drawer shows one rail at a time and slides to whichever holds focus. All rails stay
+        // composed, so D-pad left and right move between them as before.
+        val railIndex = when (activeRail) {
+            OverlayFocusRail.LANGUAGE -> 0
+            OverlayFocusRail.OPTION -> 1
+            OverlayFocusRail.STYLE -> 2
+            null -> if (sessionInitialSelectedOptionId != null) 1 else 0
+        }
+        val railShift by animateDpAsState(
+            targetValue = (SubtitleRailWidth + SubtitleRailGap) * railIndex,
+            animationSpec = tween(durationMillis = 180),
+            label = "subtitle_rail_shift"
+        )
+
+        PlayerSideDrawer(width = SubtitleRailWidth + 40.dp) {
             Text(
                 text = stringResource(R.string.subtitle_dialog_title),
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.md)
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+            ) {
+            Row(
+                modifier = Modifier
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                    .offset(x = -railShift),
+                horizontalArrangement = Arrangement.spacedBy(SubtitleRailGap)
+            ) {
                 SubtitleLanguageRail(
                     items = languageItems,
                     selectedLanguageKey = selectedLanguageKey,
@@ -517,6 +552,13 @@ internal fun SubtitleSelectionOverlay(
                         pendingLanguageFocusKey = null
                     },
                     onMoveRight = if (optionRailVisible && subtitleOptions.isNotEmpty()) ::moveFocusToOptionRail else null,
+                    subtitleDelayMs = subtitleDelayMs,
+                    onAdjustDelay = if (optionRailVisible) {
+                        { deltaMs -> onEvent(PlayerEvent.OnAdjustSubtitleDelay(deltaMs, showOverlay = false)) }
+                    } else {
+                        null
+                    },
+                    onOpenSettings = if (optionRailVisible) ::moveFocusToStyleRail else null,
                     onLanguageSelected = { languageKey ->
                         Log.d(
                             SubtitleFocusTag,
@@ -634,14 +676,13 @@ internal fun SubtitleSelectionOverlay(
                     )
                 }
             }
-        }
+            }
 
-        AutoSyncStatusIndicator(
-            subtitleUrl = selectedAddonSubtitle?.url,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset(y = 40.dp)
-        )
+            AutoSyncStatusIndicator(
+                subtitleUrl = selectedAddonSubtitle?.url,
+                modifier = Modifier.padding(top = NuvioTheme.spacing.sm)
+            )
+        }
     }
 }
 
@@ -681,6 +722,9 @@ private fun SubtitleLanguageRail(
     onFocusRequestConsumed: () -> Unit,
     onMoveRight: (() -> Unit)?,
     onLanguageSelected: (String) -> Unit,
+    subtitleDelayMs: Int,
+    onAdjustDelay: ((Int) -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
     onLanguageFocused: (String) -> Unit
 ) {
     LaunchedEffect(focusToken) {
@@ -705,13 +749,14 @@ private fun SubtitleLanguageRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = 200.dp, title = stringResource(R.string.subtitle_tab_languages)) {
+    RailColumn(width = SubtitleRailWidth, title = stringResource(R.string.subtitle_tab_languages)) {
         LazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
             contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
             modifier = Modifier
-                .heightIn(max = 720.dp)
+                // Leaves the sync and settings rows pinned below a long language list.
+                .weight(1f, fill = false)
                 .dpadRepeatThrottle()
         ) {
             items(items = items, key = { item -> item.key }) { item ->
@@ -722,6 +767,32 @@ private fun SubtitleLanguageRail(
                     focusRequester = itemFocusRequesters[item.key],
                     onMoveRight = onMoveRight,
                     onFocused = { onLanguageFocused(item.key) }
+                )
+            }
+        }
+        if (onAdjustDelay != null) {
+            OverlaySectionCard(title = stringResource(R.string.subtitle_drawer_manual_sync)) {
+                StepperRow(
+                    value = formatSubtitleDelay(subtitleDelayMs).keepLtr(),
+                    onDecrease = { onAdjustDelay(-SubtitleDrawerDelayStepMs) },
+                    onIncrease = { onAdjustDelay(SubtitleDrawerDelayStepMs) }
+                )
+            }
+        }
+        if (onOpenSettings != null) {
+            Card(
+                onClick = onOpenSettings,
+                modifier = Modifier.fillMaxWidth(),
+                colors = overlayCardColors(selected = false),
+                shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+                border = overlayCardBorder(),
+                scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+            ) {
+                Text(
+                    text = stringResource(R.string.subtitle_drawer_settings),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = NuvioTheme.spacing.sm)
                 )
             }
         }
@@ -787,7 +858,7 @@ private fun SubtitleOptionsRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = 300.dp, title = stringResource(R.string.subtitle_dialog_title)) {
+    RailColumn(width = SubtitleRailWidth, title = stringResource(R.string.subtitle_dialog_title)) {
         when {
             selectedLanguageKey == SubtitleOffLanguageKey && hasAvailableLanguages -> {
                 OverlayEmptyCard(text = stringResource(R.string.subtitle_none))
@@ -875,7 +946,7 @@ private fun SubtitleStyleRail(
         Modifier
     }
     RailColumn(
-        width = 280.dp,
+        width = SubtitleRailWidth,
         title = stringResource(R.string.subtitle_style_title)
     ) {
         LazyColumn(
@@ -1183,7 +1254,7 @@ private fun RailColumn(
     width: androidx.compose.ui.unit.Dp,
     title: String,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier.width(width),
