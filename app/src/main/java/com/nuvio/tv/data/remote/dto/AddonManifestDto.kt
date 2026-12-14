@@ -26,7 +26,8 @@ data class AddonManifestDto(
 data class CatalogDescriptorDto(
     @Json(name = "type") val type: String,
     @Json(name = "id") val id: String,
-    @Json(name = "name") val name: String,
+    // Some add-ons leave a catalog unnamed; that must not reject the whole manifest.
+    @Json(name = "name") val name: String? = null,
     @Json(name = "extra") val extra: List<Any>? = null,
     @Json(name = "pageSize") val pageSize: Int? = null,
     @Json(name = "showInHome") val showInHome: Boolean? = null,
