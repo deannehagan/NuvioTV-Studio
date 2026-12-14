@@ -32,6 +32,16 @@ Taken on the Android TV emulator with TMDB Enrichment turned on (Settings → In
 
 ![Actor page listing the episodes for a focused series](assets/screenshots/actor-episodes.jpg)
 
+| Player controls | Pause screen |
+| --- | --- |
+| ![Player control bar](assets/screenshots/player-controls.jpg) | ![Pause screen with the cast list](assets/screenshots/pause.jpg) |
+
+**Subtitle side drawer**
+
+![Compact subtitle drawer over the video](assets/screenshots/subtitles.jpg)
+
+Player shots show *His Girl Friday* (1940), which is in the public domain.
+
 ### Player
 - Playback starts after a smaller buffer, and next-episode sources are preloaded by default.
 - A gradient pause screen and side drawers for audio and subtitles replace the full-screen overlays, with a refined control bar.
