@@ -45,7 +45,6 @@ import com.nuvio.tv.data.mediaserver.silo.SiloArtworkInterceptor
 import com.nuvio.tv.data.mediaserver.silo.SiloArtworkRefresher
 import com.nuvio.tv.data.simkl.SimklAnimeIdPreferenceHolder
 import com.nuvio.tv.ui.screens.home.HomeCatalogPrefetcher
-import com.nuvio.tv.reshaped.ReshapedMigration
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
@@ -111,7 +110,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        ReshapedMigration.importIfNeeded(base) // Nuvio RS hook: runs before providers read storage
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
