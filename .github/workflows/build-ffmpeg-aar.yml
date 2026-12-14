@@ -1,0 +1,40 @@
+name: Build FFmpeg decoder AAR (temporary)
+
+on:
+  push:
+    branches: [ffmpeg-aar-build]
+
+permissions:
+  contents: read
+
+jobs:
+  aar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Install NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "cmake;3.22.1" > /dev/null
+      - name: Build FFmpeg static libraries
+        run: |
+          jni="$PWD/ffmpeg-decoder-downmix/src/main/jni"
+          git clone --depth 1 --branch n7.1.4 https://github.com/FFmpeg/FFmpeg "$jni/ffmpeg"
+          bash "$jni/build_ffmpeg.sh" "$PWD/ffmpeg-decoder-downmix/src/main" \
+            "$ANDROID_HOME/ndk/29.0.14206865" linux-x86_64 24 \
+            aac mp3 ac3 eac3 truehd dca vorbis opus amrnb amrwb flac alac pcm_mulaw pcm_alaw h264 hevc
+          {
+            echo "FFMPEG_SOURCE_DIR=$jni/ffmpeg"
+            echo "FFMPEG_BUILD_DIR=$jni/ffmpeg/android-libs"
+          } >> local.properties
+      - name: Build AAR
+        run: ./gradlew :ffmpeg-decoder-downmix:assembleRelease -PuseLocalFfmpegDecoder=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-aar
+          path: ffmpeg-decoder-downmix/build/outputs/aar/*.aar
+          retention-days: 7
