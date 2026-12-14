@@ -32,9 +32,9 @@ Taken on the Android TV emulator with TMDB Enrichment turned on (Settings → In
 
 ![Actor page listing the episodes for a focused series](assets/screenshots/actor-episodes.jpg)
 
-| Player controls | Pause screen |
+| Player controls | Pause screen with X-Ray |
 | --- | --- |
-| ![Player control bar](assets/screenshots/player-controls.jpg) | ![Pause screen with the cast list](assets/screenshots/pause.jpg) |
+| ![Player control bar](assets/screenshots/player-controls.jpg) | ![Pause screen naming the two actors in the frame](assets/screenshots/pause.jpg) |
 
 **Subtitle side drawer**
 
