@@ -5,6 +5,7 @@ package com.nuvio.tv.ui.screens.settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -86,7 +87,11 @@ internal fun NuvioReshapedSettingsContent(
 
         group("subtitles", R.string.reshaped_group_subtitles, R.string.reshaped_group_subtitles_description,
             Icons.Default.Subtitles, focusRequester = initialFocusRequester) {
-            autoSyncSettingsItems(enabled = builtInPlayer)
+            item(key = "autosync_settings") {
+                Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)) {
+                    autoSyncSettingsItems(enabled = builtInPlayer)
+                }
+            }
         }
         group("seek_previews", R.string.reshaped_group_seek_previews, R.string.reshaped_group_seek_previews_description,
             Icons.Default.Slideshow) {
