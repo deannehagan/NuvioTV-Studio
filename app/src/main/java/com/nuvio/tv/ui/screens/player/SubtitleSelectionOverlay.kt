@@ -35,10 +35,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,7 +105,10 @@ private const val SubtitleFocusTag = "SubtitleFocus"
 
 private const val RailFadeDurationMs = 120
 
-private val SubtitleRailWidth = 280.dp
+private val SubtitleRailWidth = 212.dp
+private val SubtitleStyleRailWidth = 280.dp
+/** Languages listed before the rest are folded under "More...". */
+private const val SubtitleShortLanguageCount = 4
 private val SubtitleRailGap = 24.dp
 
 /** Coarser than the delay card's steps, for quick correction from the first drawer page. */
@@ -128,10 +135,11 @@ internal fun SubtitleSelectionOverlay(
     onOpenSyncPanel: () -> Unit = {},
     onEvent: (PlayerEvent) -> Unit,
     onDismiss: () -> Unit,
+    panelBack: PlayerPanelBack,
     modifier: Modifier = Modifier
 ) {
     val autoSyncEnabled by AutoSyncPreferences.enabled.collectAsState()
-    val noneLabel = stringResource(R.string.subtitle_none)
+    val noneLabel = stringResource(R.string.subtitle_panel_off)
     val unknownLabel = stringResource(R.string.subtitle_language_unknown)
     val builtInLabel = stringResource(R.string.subtitle_built_in)
     val forcedLabel = stringResource(R.string.sub_forced_lang)
@@ -255,8 +263,18 @@ internal fun SubtitleSelectionOverlay(
     var pendingOptionFocusLanguageKey by remember(visible) { mutableStateOf<String?>(null) }
     var pendingStyleFocusKey by remember(visible) { mutableStateOf<String?>(null) }
     val overlaySessionKey = remember(visible) { Any() }
+    var showAllLanguages by remember(visible) { mutableStateOf(false) }
+    var manualSyncOpen by remember(visible) { mutableStateOf(false) }
+    var restoreManualSyncRow by remember(visible) { mutableStateOf(false) }
+    val shortLanguageItems = remember(languageItems, sessionInitialLanguageKey) {
+        val head = languageItems.take(SubtitleShortLanguageCount)
+        val current = languageItems.firstOrNull { it.key == sessionInitialLanguageKey }
+        if (current == null || current in head) head else head.dropLast(1) + current
+    }
+    val foldsLanguages = languageItems.size > SubtitleShortLanguageCount + 1
+    val visibleLanguageItems = if (showAllLanguages || !foldsLanguages) languageItems else shortLanguageItems
     val languageInitialVisibleIndex = remember(visible, languageItems, sessionInitialLanguageKey) {
-        preferredVisibleStartIndex(languageItems.indexOfFirst { it.key == sessionInitialLanguageKey })
+        preferredVisibleStartIndex(visibleLanguageItems.indexOfFirst { it.key == sessionInitialLanguageKey })
     }
     val optionInitialVisibleIndex = remember(visible, sessionInitialSubtitleOptions, sessionInitialSelectedOptionId) {
         preferredVisibleStartIndex(sessionInitialSubtitleOptions.indexOfFirst { it.id == sessionInitialSelectedOptionId })
@@ -460,7 +478,7 @@ internal fun SubtitleSelectionOverlay(
 
         LaunchedEffect(visible, sessionInitialLanguageKey, languageItems) {
             if (!visible) return@LaunchedEffect
-            val targetIndex = languageItems.indexOfFirst { it.key == sessionInitialLanguageKey }
+            val targetIndex = visibleLanguageItems.indexOfFirst { it.key == sessionInitialLanguageKey }
             if (targetIndex >= 0) {
                 languageListState.scrollItemIntoView(targetIndex)
             }
@@ -520,15 +538,39 @@ internal fun SubtitleSelectionOverlay(
             animationSpec = tween(durationMillis = 180),
             label = "subtitle_rail_shift"
         )
+        val panelWidth by animateDpAsState(
+            targetValue = (if (railIndex == 2) SubtitleStyleRailWidth else SubtitleRailWidth) + 20.dp,
+            animationSpec = tween(durationMillis = 180),
+            label = "subtitle_panel_width"
+        )
 
-        PlayerSideDrawer(width = SubtitleRailWidth + 40.dp) {
-            Text(
-                text = stringResource(R.string.subtitle_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                modifier = Modifier.padding(bottom = NuvioTheme.spacing.md)
-            )
+        // Back leaves a sub-view first and closes the panel only from its first page.
+        SideEffect {
+            panelBack.onBack = {
+                when {
+                    manualSyncOpen -> {
+                        manualSyncOpen = false
+                        restoreManualSyncRow = true
+                        true
+                    }
+                    activeRail == OverlayFocusRail.STYLE &&
+                        optionRailVisible && subtitleOptions.isNotEmpty() -> {
+                        moveFocusBackToOptionRail()
+                        true
+                    }
+                    activeRail == OverlayFocusRail.OPTION || activeRail == OverlayFocusRail.STYLE -> {
+                        moveFocusToLanguageRail()
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        DisposableEffect(panelBack) {
+            onDispose { panelBack.onBack = null }
+        }
 
+        PlayerFloatingPanel(width = panelWidth, height = PlayerPanelMaxHeight) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -542,8 +584,24 @@ internal fun SubtitleSelectionOverlay(
                 horizontalArrangement = Arrangement.spacedBy(SubtitleRailGap)
             ) {
                 SubtitleLanguageRail(
-                    items = languageItems,
+                    items = visibleLanguageItems,
                     selectedLanguageKey = selectedLanguageKey,
+                    onShowMore = if (foldsLanguages && !showAllLanguages) {
+                        {
+                            val shown = visibleLanguageItems.map { it.key }.toSet()
+                            val firstHidden = languageItems.firstOrNull { it.key !in shown }?.key
+                            showAllLanguages = true
+                            requestLanguageFocus(firstHidden)
+                        }
+                    } else {
+                        null
+                    },
+                    manualSyncOpen = manualSyncOpen,
+                    restoreManualSyncRow = restoreManualSyncRow,
+                    onManualSyncRowRestored = { restoreManualSyncRow = false },
+                    onOpenManualSync = { manualSyncOpen = true },
+                    onFineAdjustDelay = { onEvent(PlayerEvent.OnShowSubtitleDelayOverlay) },
+                    onSyncToLine = if (autoSyncEnabled && selectedAddonSubtitle != null) onOpenSyncPanel else null,
                     listState = languageListState,
                     itemFocusRequesters = languageItemRequesters,
                     focusTargetKey = pendingLanguageFocusKey,
@@ -551,7 +609,11 @@ internal fun SubtitleSelectionOverlay(
                     onFocusRequestConsumed = {
                         pendingLanguageFocusKey = null
                     },
-                    onMoveRight = if (optionRailVisible && subtitleOptions.isNotEmpty()) ::moveFocusToOptionRail else null,
+                    onMoveRight = if (optionRailVisible && subtitleOptions.isNotEmpty() && !manualSyncOpen) {
+                        ::moveFocusToOptionRail
+                    } else {
+                        null
+                    },
                     subtitleDelayMs = subtitleDelayMs,
                     onAdjustDelay = if (optionRailVisible) {
                         { deltaMs -> onEvent(PlayerEvent.OnAdjustSubtitleDelay(deltaMs, showOverlay = false)) }
@@ -603,6 +665,10 @@ internal fun SubtitleSelectionOverlay(
 
                 RailFadeIn(visible = optionRailVisible) {
                     SubtitleOptionsRail(
+                        title = stringResource(
+                            R.string.subtitle_panel_language_title,
+                            languageItems.firstOrNull { it.key == selectedLanguageKey }?.label.orEmpty()
+                        ),
                         selectedLanguageKey = selectedLanguageKey,
                         options = subtitleOptions,
                         hasAvailableLanguages = languageItems.size > 1,
@@ -725,7 +791,14 @@ private fun SubtitleLanguageRail(
     subtitleDelayMs: Int,
     onAdjustDelay: ((Int) -> Unit)?,
     onOpenSettings: (() -> Unit)?,
-    onLanguageFocused: (String) -> Unit
+    onLanguageFocused: (String) -> Unit,
+    onShowMore: (() -> Unit)?,
+    manualSyncOpen: Boolean,
+    restoreManualSyncRow: Boolean,
+    onManualSyncRowRestored: () -> Unit,
+    onOpenManualSync: () -> Unit,
+    onFineAdjustDelay: () -> Unit,
+    onSyncToLine: (() -> Unit)?
 ) {
     LaunchedEffect(focusToken) {
         if (focusToken <= 0) return@LaunchedEffect
@@ -749,50 +822,93 @@ private fun SubtitleLanguageRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = SubtitleRailWidth, title = stringResource(R.string.subtitle_tab_languages)) {
-        LazyColumn(
-            state = listState,
-            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
-            contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
-            modifier = Modifier
-                // Leaves the sync and settings rows pinned below a long language list.
-                .weight(1f, fill = false)
-                .dpadRepeatThrottle()
-        ) {
-            items(items = items, key = { item -> item.key }) { item ->
-                SubtitleLanguageCard(
-                    item = item,
-                    isSelected = item.key == selectedLanguageKey,
-                    onClick = { onLanguageSelected(item.key) },
-                    focusRequester = itemFocusRequesters[item.key],
-                    onMoveRight = onMoveRight,
-                    onFocused = { onLanguageFocused(item.key) }
-                )
-            }
+    val manualSyncFirstRequester = remember { FocusRequester() }
+    val manualSyncRowRequester = remember { FocusRequester() }
+    LaunchedEffect(manualSyncOpen, restoreManualSyncRow) {
+        if (manualSyncOpen) {
+            manualSyncFirstRequester.requestFocusAfterFrames(frames = 2)
+        } else if (restoreManualSyncRow) {
+            manualSyncRowRequester.requestFocusAfterFrames(frames = 2)
+            onManualSyncRowRestored()
         }
-        if (onAdjustDelay != null) {
-            OverlaySectionCard(title = stringResource(R.string.subtitle_drawer_manual_sync)) {
+    }
+
+    RailColumn(
+        width = SubtitleRailWidth,
+        title = if (manualSyncOpen) {
+            stringResource(R.string.subtitle_panel_manual_sync)
+        } else {
+            stringResource(R.string.subtitle_dialog_title)
+        },
+        showBack = manualSyncOpen
+    ) {
+        if (manualSyncOpen && onAdjustDelay != null) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 StepperRow(
                     value = formatSubtitleDelay(subtitleDelayMs).keepLtr(),
                     onDecrease = { onAdjustDelay(-SubtitleDrawerDelayStepMs) },
-                    onIncrease = { onAdjustDelay(SubtitleDrawerDelayStepMs) }
+                    onIncrease = { onAdjustDelay(SubtitleDrawerDelayStepMs) },
+                    decrementFocusRequester = manualSyncFirstRequester
                 )
             }
-        }
-        if (onOpenSettings != null) {
-            Card(
-                onClick = onOpenSettings,
-                modifier = Modifier.fillMaxWidth(),
-                colors = overlayCardColors(selected = false),
-                shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
-                border = overlayCardBorder(),
-                scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+            PlayerPanelRow(
+                title = stringResource(R.string.subtitle_panel_fine_adjust),
+                onClick = onFineAdjustDelay
+            )
+            if (onSyncToLine != null) {
+                PlayerPanelRow(
+                    title = stringResource(R.string.subtitle_panel_sync_to_line),
+                    onClick = onSyncToLine
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    // Leaves the sync and settings rows pinned below a long language list.
+                    .weight(1f, fill = false)
+                    .dpadRepeatThrottle()
             ) {
-                Text(
-                    text = stringResource(R.string.subtitle_drawer_settings),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = NuvioTheme.spacing.sm)
+                items(items = items, key = { item -> item.key }) { item ->
+                    SubtitleLanguageCard(
+                        item = item,
+                        isSelected = item.key == selectedLanguageKey,
+                        onClick = { onLanguageSelected(item.key) },
+                        focusRequester = itemFocusRequesters[item.key],
+                        onMoveRight = onMoveRight,
+                        onFocused = { onLanguageFocused(item.key) }
+                    )
+                }
+                if (onShowMore != null) {
+                    item(key = "__more__") {
+                        PlayerPanelRow(
+                            title = stringResource(R.string.subtitle_panel_more),
+                            onClick = onShowMore
+                        )
+                    }
+                }
+            }
+            if (onAdjustDelay != null || onOpenSettings != null) {
+                PlayerPanelDivider()
+            }
+            if (onAdjustDelay != null) {
+                PlayerPanelRow(
+                    title = stringResource(R.string.subtitle_panel_manual_sync),
+                    subtitle = if (subtitleDelayMs == 0) {
+                        stringResource(R.string.subtitle_panel_manual_sync_hint)
+                    } else {
+                        formatSubtitleDelay(subtitleDelayMs).keepLtr()
+                    },
+                    onClick = onOpenManualSync,
+                    modifier = Modifier.focusRequester(manualSyncRowRequester)
+                )
+            }
+            if (onOpenSettings != null) {
+                PlayerPanelRow(
+                    title = stringResource(R.string.subtitle_drawer_settings),
+                    icon = Icons.Default.Settings,
+                    onClick = onOpenSettings
                 )
             }
         }
@@ -801,6 +917,7 @@ private fun SubtitleLanguageRail(
 
 @Composable
 private fun SubtitleOptionsRail(
+    title: String,
     selectedLanguageKey: String,
     options: List<SubtitleOptionRailItem>,
     hasAvailableLanguages: Boolean,
@@ -858,7 +975,7 @@ private fun SubtitleOptionsRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = SubtitleRailWidth, title = stringResource(R.string.subtitle_dialog_title)) {
+    RailColumn(width = SubtitleRailWidth, title = title, showBack = true) {
         when {
             selectedLanguageKey == SubtitleOffLanguageKey && hasAvailableLanguages -> {
                 OverlayEmptyCard(text = stringResource(R.string.subtitle_none))
@@ -946,8 +1063,9 @@ private fun SubtitleStyleRail(
         Modifier
     }
     RailColumn(
-        width = SubtitleRailWidth,
-        title = stringResource(R.string.subtitle_style_title)
+        width = SubtitleStyleRailWidth,
+        title = stringResource(R.string.subtitle_drawer_settings),
+        showBack = true
     ) {
         LazyColumn(
             state = listState,
@@ -1254,17 +1372,14 @@ private fun RailColumn(
     width: androidx.compose.ui.unit.Dp,
     title: String,
     modifier: Modifier = Modifier,
+    showBack: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier.width(width),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = NuvioTheme.colors.TextTertiary
-        )
+        PlayerPanelHeader(title = title, showBack = showBack)
         content()
     }
 }
@@ -1278,7 +1393,11 @@ private fun SubtitleLanguageCard(
     onMoveRight: (() -> Unit)?,
     onFocused: () -> Unit
 ) {
-    val textColor = if (isSelected) NuvioTheme.colors.OnSecondary else Color.White
+    val textColor = if (item.key == SubtitleOffLanguageKey && !isSelected) {
+        Color.White.copy(alpha = 0.55f)
+    } else {
+        Color.White
+    }
     val isRtl = isRtlLayout()
     val moveToOptionsKey = if (isRtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
 
@@ -1318,29 +1437,32 @@ private fun SubtitleLanguageCard(
                     onFocused()
                 }
             },
-        colors = overlayCardColors(selected = isSelected),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
-        border = overlayCardBorder(),
+        colors = playerPanelCardColors(selected = isSelected),
+        shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
+        border = playerPanelCardBorder(selected = isSelected),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = NuvioTheme.spacing.sm),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = item.label,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = textColor,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            if (item.count > 0) {
-                androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(6.dp))
-                CountBadge(count = item.count, selected = isSelected)
+            if (item.key != SubtitleOffLanguageKey) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.6f),
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
@@ -1356,12 +1478,6 @@ private fun SubtitleOptionCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val titleColor = if (item.isSelected) NuvioTheme.colors.OnSecondary else Color.White
-    val metaColor = if (item.isSelected) {
-        NuvioTheme.colors.OnSecondary.copy(alpha = 0.72f)
-    } else {
-        NuvioTheme.colors.TextTertiary
-    }
     val isRtl = isRtlLayout()
     val moveLeftKey = if (isRtl) android.view.KeyEvent.KEYCODE_DPAD_RIGHT else android.view.KeyEvent.KEYCODE_DPAD_LEFT
     val moveRightKey = if (isRtl) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
@@ -1414,55 +1530,45 @@ private fun SubtitleOptionCard(
                     onFocused()
                 }
             },
-        colors = overlayCardColors(selected = item.isSelected),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
-        border = overlayCardBorder(),
+        colors = playerPanelCardColors(selected = item.isSelected),
+        shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
+        border = playerPanelCardBorder(selected = item.isSelected),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTheme.spacing.md, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row( // AutoSync hook: room for the "Auto synced" chip beside the source
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SourceChip(
-                        label = item.sourceLabel,
-                        selected = item.isSelected,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    item.addonSubtitle?.let { AutoSyncedChip(it.url, item.isSelected) } // AutoSync hook
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = titleColor,
-                        maxLines = 2,
+                        text = listOfNotNull(item.sourceLabel, item.formatBadge).joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.55f),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    item.formatBadge?.let { badge ->
-                        SubtitleFormatBadge(label = badge, selected = item.isSelected)
-                    }
+                    item.addonSubtitle?.let { AutoSyncedChip(it.url, item.isSelected) } // AutoSync hook
                 }
                 if (!item.meta.isNullOrBlank()) {
                     Text(
                         text = item.meta,
                         style = MaterialTheme.typography.bodySmall,
-                        color = metaColor,
-                        maxLines = 2,
+                        color = Color.White.copy(alpha = 0.45f),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1471,102 +1577,11 @@ private fun SubtitleOptionCard(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = NuvioTheme.colors.OnSecondary
+                    tint = Color.White,
+                    modifier = Modifier.padding(start = 6.dp).size(16.dp)
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun CountBadge(
-    count: Int,
-    selected: Boolean
-) {
-    Box(
-        modifier = Modifier
-            .background(
-                color = if (selected) {
-                    Color.White.copy(alpha = 0.18f)
-                } else {
-                    NuvioTheme.colors.Secondary.copy(alpha = 0.85f)
-                },
-                shape = RoundedCornerShape(999.dp)
-            )
-            .padding(horizontal = NuvioTheme.spacing.sm, vertical = 3.dp)
-    ) {
-        Text(
-            text = count.toString(),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.OnSecondary
-        )
-    }
-}
-
-@Composable
-private fun SourceChip(label: String, selected: Boolean = false, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .background(
-                if (selected) {
-                    NuvioTheme.colors.OnSecondary.copy(alpha = 0.14f)
-                } else {
-                    Color.White.copy(alpha = 0.08f)
-                },
-                RoundedCornerShape(999.dp)
-            )
-            .then(
-                if (selected) {
-                    Modifier.border(
-                        width = NuvioTheme.spacing.hairline,
-                        color = NuvioTheme.colors.OnSecondary.copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .padding(horizontal = NuvioTheme.spacing.sm, vertical = 3.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) {
-                NuvioTheme.colors.OnSecondary.copy(alpha = 0.9f)
-            } else {
-                Color.White.copy(alpha = 0.78f)
-            },
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun SubtitleFormatBadge(label: String, selected: Boolean) {
-    Box(
-        modifier = Modifier
-            .background(
-                if (selected) {
-                    NuvioTheme.colors.OnSecondary.copy(alpha = 0.14f)
-                } else {
-                    Color.White.copy(alpha = 0.08f)
-                },
-                RoundedCornerShape(999.dp)
-            )
-            .padding(horizontal = NuvioTheme.spacing.sm, vertical = 3.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) {
-                NuvioTheme.colors.OnSecondary.copy(alpha = 0.9f)
-            } else {
-                Color.White.copy(alpha = 0.78f)
-            },
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 
@@ -1913,22 +1928,10 @@ private fun ColorChip(
 }
 
 @Composable
-private fun overlayCardColors(selected: Boolean) = CardDefaults.colors(
-    containerColor = if (selected) NuvioTheme.colors.Secondary else Color.Transparent,
-    focusedContainerColor = if (selected) NuvioTheme.colors.Secondary else Color.Transparent
-)
+private fun overlayCardColors(selected: Boolean) = playerPanelCardColors(selected)
 
 @Composable
-private fun overlayCardBorder() = CardDefaults.border(
-    border = Border(
-        border = BorderStroke(NuvioTheme.spacing.xxs, Color.Transparent),
-        shape = RoundedCornerShape(NuvioTheme.radii.md)
-    ),
-    focusedBorder = Border(
-        border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-        shape = RoundedCornerShape(NuvioTheme.radii.md)
-    )
-)
+private fun overlayCardBorder() = playerPanelCardBorder()
 
 /** Accessible name for a colour swatch: its own RGB value, as that is the only colour
  *  description available on this screen (there are no per-colour name resources). */

@@ -76,7 +76,7 @@ jobs:
           python3 native/usenet/scripts/check_prebuilts.py
 
       - name: Test updater and Usenet and build fullDebug APK
-        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*AddonMapper*' --tests '*XRay*' --tests '*TvAppearance*' --tests '*TmdbMetadataServiceTest' --tests '*BitrateAwareLoadControl*' :app:assembleFullDebug --continue --stacktrace
+        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*AddonMapper*' --tests '*XRay*' --tests '*PlayerFormatBadges*' --tests '*TvAppearance*' --tests '*TmdbMetadataServiceTest' --tests '*BitrateAwareLoadControl*' :app:assembleFullDebug --continue --stacktrace
 
       - name: Upload fullDebug APK
         if: always()

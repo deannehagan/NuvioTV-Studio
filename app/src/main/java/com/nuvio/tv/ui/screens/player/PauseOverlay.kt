@@ -11,6 +11,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.tv.material3.Border
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -95,17 +97,17 @@ internal fun PauseOverlay(
         dismissOnBackgroundClick = true,
         scrim = PlayerOverlayScrim.BOTTOM,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = NuvioTheme.spacing.huge,
-            end = NuvioTheme.spacing.huge,
-            top = 40.dp,
-            bottom = 120.dp
+            start = 40.dp,
+            end = 40.dp,
+            top = 28.dp,
+            bottom = 36.dp
         ),
         topEndContent = topEndContent
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .widthIn(max = 620.dp)
+                .widthIn(max = 720.dp)
                 .onFocusChanged { onFocusChanged(it.hasFocus) },
             verticalArrangement = Arrangement.Bottom
         ) {
@@ -164,14 +166,6 @@ private fun PauseMetadataView(
         verticalArrangement = Arrangement.Bottom
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = stringResource(R.string.pause_you_are_watching),
-                style = MaterialTheme.typography.bodyLarge,
-                color = NuvioTheme.colors.TextTertiary
-            )
-
-            Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
-
             if (!logo.isNullOrBlank()) {
                 var logoFailed by remember(logo) { mutableStateOf(false) }
                 if (!logoFailed) {
@@ -184,7 +178,7 @@ private fun PauseMetadataView(
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.BottomStart,
-                        modifier = Modifier.height(96.dp),
+                        modifier = Modifier.height(76.dp).widthIn(max = 220.dp),
                         onError = { logoFailed = true }
                     )
                 } else {
@@ -213,46 +207,50 @@ private fun PauseMetadataView(
             } else {
                 null
             }
+            val context = LocalContext.current
+            val episodeLine = listOfNotNull(
+                episodeLabel,
+                episodeTitle?.takeIf { it.isNotBlank() }?.localizeEpisodeTitle(context)
+            ).joinToString(" • ")
+            if (episodeLine.isNotEmpty()) {
+                Text(
+                    text = episodeLine,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 56.dp)
+                )
+            }
+
             val runtimeLabel = runtimeMinutes?.takeIf { it > 0 }
                 ?.let { stringResource(R.string.pause_runtime_minutes, it) }
-            val metadataLine = listOfNotNull(episodeLabel, year?.takeIf { it.isNotBlank() }, runtimeLabel)
+            val metadataLine = listOfNotNull(year?.takeIf { it.isNotBlank() }, runtimeLabel)
                 .joinToString(" • ")
             if (metadataLine.isNotEmpty()) {
                 Text(
                     text = metadataLine,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = NuvioTheme.colors.TextSecondary,
-                    modifier = Modifier.padding(top = NuvioTheme.spacing.sm)
-                )
-            }
-
-            if (!episodeTitle.isNullOrBlank()) {
-                val context = LocalContext.current
-                Text(
-                    text = episodeTitle.localizeEpisodeTitle(context),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = NuvioTheme.spacing.md)
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
 
             if (!description.isNullOrBlank()) {
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodyLarge.copy(
+                    style = MaterialTheme.typography.bodyMedium.copy(
                         textDirection = description.contentTextDirection()
                     ),
-                    color = NuvioTheme.colors.TextSecondary,
-                    maxLines = 3,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = NuvioTheme.spacing.lg)
+                    modifier = Modifier.widthIn(max = 440.dp).padding(top = 6.dp)
                 )
             }
 
             if (xray.cast.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(24.dp))
                 XRayCastSection(
                     xray = xray,
                     focusRequester = castFocusRequester,
@@ -278,10 +276,11 @@ private fun XRayCastSection(
             }
         ),
         style = MaterialTheme.typography.titleSmall,
-        color = NuvioTheme.colors.TextTertiary
+        color = Color.White,
+        modifier = Modifier.padding(start = 4.dp)
     )
 
-    Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+    Spacer(modifier = Modifier.height(10.dp))
 
     val actionLabel = when (xray.status) {
         XRayStatus.AVAILABLE -> stringResource(R.string.xray_enable, XRayModels.downloadSizeMb)
@@ -301,10 +300,12 @@ private fun XRayCastSection(
     }
 
     Column(modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus }) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(people, key = { index, member -> member.tmdbId ?: "$index:${member.name}" }) { index, member ->
                 CastChip(
                     member = member,
+                    // Faces and characters are what "in this scene" is for; otherwise names alone.
+                    detailed = xray.status == XRayStatus.IN_SCENE,
                     onClick = { onCastSelected(member) },
                     modifier = if (index == 0) Modifier.focusRequester(focusRequester) else Modifier
                 )
@@ -333,54 +334,66 @@ private fun XRayCastSection(
     }
 }
 
-/** Actor photo, name and character. */
+/** A translucent pill: the actor's name, with photo and character when [detailed]. */
 @Composable
 private fun CastChip(
     member: MetaCastMember,
+    detailed: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(999.dp)
     Card(
         onClick = onClick,
         modifier = modifier,
         colors = CardDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.1f),
-            focusedContainerColor = Color.White.copy(alpha = 0.18f)
+            containerColor = Color.Black.copy(alpha = 0.35f),
+            focusedContainerColor = Color.White.copy(alpha = 0.22f)
         ),
-        shape = CardDefaults.shape(shape = RoundedCornerShape(999.dp))
+        border = CardDefaults.border(
+            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), shape = shape),
+            focusedBorder = Border(BorderStroke(1.5.dp, Color.White.copy(alpha = 0.9f)), shape = shape)
+        ),
+        shape = CardDefaults.shape(shape = shape)
     ) {
         Row(
-            modifier = Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            modifier = if (detailed) {
+                Modifier.padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)
+            } else {
+                Modifier.padding(horizontal = 18.dp, vertical = 7.dp)
+            },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
-            ) {
-                if (!member.photo.isNullOrBlank()) {
-                    AsyncImage(
-                        model = member.photo,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            if (detailed) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                ) {
+                    if (!member.photo.isNullOrBlank()) {
+                        AsyncImage(
+                            model = member.photo,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
             Column(modifier = Modifier.widthIn(max = 160.dp)) {
                 Text(
                     text = member.name,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!member.character.isNullOrBlank()) {
+                if (detailed && !member.character.isNullOrBlank()) {
                     Text(
                         text = member.character,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.65f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

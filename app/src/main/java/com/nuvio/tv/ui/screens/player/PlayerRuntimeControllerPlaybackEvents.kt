@@ -2458,6 +2458,18 @@ fun PlayerRuntimeController.onEvent(
     }
 }
 
+internal fun PlayerRuntimeController.currentFormatBadges(): List<String> {
+    val info = buildStreamInfoData()
+    return mediaFormatBadges(
+        videoWidth = info.videoWidth,
+        videoHeight = info.videoHeight,
+        isDolbyVision = info.videoDolbyVisionInfo != null,
+        colorTransfer = _exoPlayer?.videoFormat?.colorInfo?.colorTransfer ?: currentVideoTrackColorTransfer,
+        audioCodec = info.audioCodec,
+        audioChannels = info.audioChannels
+    )
+}
+
 internal fun PlayerRuntimeController.buildStreamInfoData(): StreamInfoData {
     val state = _uiState.value
     val selectedAudio = state.audioTracks.firstOrNull { it.isSelected }

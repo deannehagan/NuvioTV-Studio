@@ -8,6 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +29,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -88,6 +93,7 @@ internal fun AudioSelectionOverlay(
     onNightModeChange: (NightMode) -> Unit,
     onPersistAmplificationChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    panelBack: PlayerPanelBack,
     modifier: Modifier = Modifier
 ) {
     val tracksFocusRequester = remember { FocusRequester() }
@@ -115,10 +121,23 @@ internal fun AudioSelectionOverlay(
         mutableStateOf<AudioControlFocusTarget?>(null)
     }
 
-    LaunchedEffect(visible, tracks, selectedIndex) {
-        if (!visible) return@LaunchedEffect
+    // The delay and volume controls are a second page, reached through "Audio Sync".
+    var syncPageOpen by remember(visible) { mutableStateOf(false) }
+    var restoreSyncRow by remember(visible) { mutableStateOf(false) }
+    val syncRowFocusRequester = remember { FocusRequester() }
 
-        if (tracks.isNotEmpty()) {
+    LaunchedEffect(visible, syncPageOpen, restoreSyncRow) {
+        if (visible && !syncPageOpen && restoreSyncRow) {
+            delay(80)
+            runCatching { syncRowFocusRequester.requestFocus() }
+            restoreSyncRow = false
+        }
+    }
+
+    LaunchedEffect(visible, tracks, selectedIndex, syncPageOpen) {
+        if (!visible || restoreSyncRow) return@LaunchedEffect
+
+        if (tracks.isNotEmpty() && !syncPageOpen) {
             val selectedListIndex = tracks.indexOfFirst { it.index == selectedIndex }.takeIf { it >= 0 } ?: 0
             listState.scrollToItem(selectedListIndex)
             delay(120)
@@ -174,24 +193,28 @@ internal fun AudioSelectionOverlay(
         captureKeys = false,
         scrim = PlayerOverlayScrim.NONE
     ) {
-        PlayerSideDrawer(width = 320.dp) {
-            Text(
-                text = stringResource(R.string.audio_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
-            )
+        SideEffect {
+            panelBack.onBack = {
+                if (syncPageOpen && tracks.isNotEmpty()) {
+                    syncPageOpen = false
+                    restoreSyncRow = true
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        DisposableEffect(panelBack) {
+            onDispose { panelBack.onBack = null }
+        }
 
-            AudioTracksContent(
-                tracks = tracks,
-                selectedIndex = selectedIndex,
-                listState = listState,
-                initialFocusRequester = tracksFocusRequester,
-                onTrackFocused = { lastFocusedAudioIndex = it },
-                onTrackSelected = onTrackSelected
-            )
-
-            Column(modifier = Modifier.weight(1f)) {
+        PlayerFloatingPanel(width = 232.dp) {
+            if (syncPageOpen || tracks.isEmpty()) {
+                PlayerPanelHeader(
+                    title = stringResource(R.string.audio_panel_sync),
+                    showBack = tracks.isNotEmpty()
+                )
+                Column(modifier = Modifier.weight(1f, fill = false).padding(top = 6.dp)) {
                 AudioControlsContent(
                     audioDelayMs = audioDelayMs,
                     audioAmplificationDb = audioAmplificationDb,
@@ -220,10 +243,33 @@ internal fun AudioSelectionOverlay(
                     onNightModeChange = onNightModeChange,
                     onPersistAmplificationChange = onPersistAmplificationChange
                 )
+                }
+            } else {
+                PlayerPanelHeader(title = stringResource(R.string.audio_panel_title))
+                Box(modifier = Modifier.weight(1f, fill = false)) {
+                    AudioTracksContent(
+                        tracks = tracks,
+                        selectedIndex = selectedIndex,
+                        listState = listState,
+                        initialFocusRequester = tracksFocusRequester,
+                        onTrackFocused = { lastFocusedAudioIndex = it },
+                        onTrackSelected = onTrackSelected
+                    )
+                }
+                PlayerPanelDivider()
+                PlayerPanelRow(
+                    title = stringResource(R.string.audio_panel_sync),
+                    trailing = formatAudioSyncSeconds(audioDelayMs),
+                    onClick = { syncPageOpen = true },
+                    modifier = Modifier.padding(top = 4.dp).focusRequester(syncRowFocusRequester)
+                )
             }
         }
     }
 }
+
+private fun formatAudioSyncSeconds(delayMs: Int): String =
+    String.format(Locale.US, "%+.1fs", delayMs / 1000f)
 
 @Composable
 private fun AudioTracksContent(
@@ -234,22 +280,12 @@ private fun AudioTracksContent(
     onTrackFocused: (Int) -> Unit,
     onTrackSelected: (Int) -> Unit
 ) {
-    if (tracks.isEmpty()) {
-        Text(
-            text = stringResource(R.string.audio_lang_default),
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color.White.copy(alpha = 0.7f),
-            modifier = Modifier.padding(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.md)
-        )
-        return
-    }
-
     LazyColumn(
         state = listState,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        contentPadding = PaddingValues(vertical = 6.dp),
         modifier = Modifier
-            .heightIn(max = 220.dp)
+            .heightIn(max = 232.dp)
             .fillMaxWidth()
             // A held key repeats faster than a slow box moves focus here over playback, which
             // starves frames: the list freezes, then jumps on release.
@@ -281,11 +317,19 @@ private fun AudioTrackCard(
     onClick: () -> Unit,
     focusRequester: FocusRequester?
 ) {
+    // "English • Original" over "TrueHD • 7.1", leaving out whatever the track does not report.
+    val languageName = track.language
+        ?.takeIf { it.isNotBlank() && it != "und" }
+        ?.let { languageCodeToName(it) }
+    val title = if (languageName == null || track.name.contains(languageName, ignoreCase = true)) {
+        track.name
+    } else {
+        "$languageName • ${track.name}"
+    }
     val metadata = listOfNotNull(
         track.codec,
-        track.channelCount?.let { "$it ch" },
-        track.sampleRate?.let { "${it / 1000} kHz" }
-    ).joinToString(" | ")
+        track.channelCount?.let { CustomDefaultTrackNameProvider.getChannelLayoutName(it) }
+    ).joinToString(" • ")
 
     Card(
         onClick = onClick,
@@ -297,63 +341,32 @@ private fun AudioTrackCard(
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { if (it.isFocused) onFocused() },
-        colors = CardDefaults.colors(
-            containerColor = if (isSelected) NuvioTheme.colors.Secondary else Color.Transparent,
-            focusedContainerColor = if (isSelected) NuvioTheme.colors.Secondary else Color.Transparent
-        ),
-        shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
-        border = CardDefaults.border(
-            border = Border(
-                border = BorderStroke(NuvioTheme.spacing.xxs, Color.Transparent),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
-            ),
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
-            )
-        ),
+        colors = playerPanelCardColors(selected = isSelected),
+        shape = CardDefaults.shape(RoundedCornerShape(8.dp)),
+        border = playerPanelCardBorder(selected = isSelected),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
-        val primaryTextColor = if (isSelected) NuvioTheme.colors.OnSecondary else Color.White
-        val secondaryTextColor = if (isSelected) {
-            NuvioTheme.colors.OnSecondary.copy(alpha = 0.82f)
-        } else {
-            Color.White.copy(alpha = 0.72f)
-        }
-        val metadataTextColor = if (isSelected) {
-            NuvioTheme.colors.OnSecondary.copy(alpha = 0.72f)
-        } else {
-            NuvioTheme.colors.TextTertiary
-        }
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.sm),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = track.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = primaryTextColor
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                if (!track.language.isNullOrBlank() && track.language != "und") {
-                    Text(
-                        text = languageCodeToName(track.language),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryTextColor
-                    )
-                }
                 if (metadata.isNotBlank()) {
                     Text(
                         text = metadata,
                         style = MaterialTheme.typography.bodySmall,
-                        color = metadataTextColor
+                        color = Color.White.copy(alpha = 0.55f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -362,7 +375,8 @@ private fun AudioTrackCard(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = NuvioTheme.colors.OnSecondary
+                    tint = Color.White,
+                    modifier = Modifier.padding(start = 6.dp).size(16.dp)
                 )
             }
         }

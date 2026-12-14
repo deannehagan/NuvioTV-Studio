@@ -1,18 +1,8 @@
 package com.nuvio.tv.ui.screens.cast
 
-import com.nuvio.tv.ui.util.isRtlLayout
-import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.tv.ui.theme.NuvioTheme
-
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -29,10 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
@@ -66,11 +52,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextDirection
 import com.nuvio.tv.ui.util.contentTextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,19 +68,12 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Tab
-import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.TvAppearance
 import com.nuvio.tv.domain.model.PersonDetail
-import com.nuvio.tv.ui.components.GridContentCard
-import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.ui.components.PosterCardDefaults
-import com.nuvio.tv.ui.components.LocalLandscapePosterMode
 import com.nuvio.tv.ui.components.rememberShimmerBrush
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import java.text.SimpleDateFormat
@@ -108,6 +84,28 @@ import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import kotlinx.coroutines.launch
 import com.nuvio.tv.core.util.firstGraphemeOrNull
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import androidx.tv.material3.Icon
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -178,6 +176,18 @@ fun CastDetailScreen(
     }
 }
 
+private enum class FilmographyFilter { ALL, MOVIES, SERIES }
+
+private val SidebarWidth = 300.dp
+private val PanelShape = RoundedCornerShape(16.dp)
+private val PillShape = RoundedCornerShape(999.dp)
+private val PanelColor = Color.White.copy(alpha = 0.06f)
+private val PanelEdge = Color.White.copy(alpha = 0.10f)
+
+/**
+ * Who the person is down the start side, and everything they have been in as a grid beside it.
+ * [isBiographyExpanded] is the Overview tab.
+ */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun CastDetailContent(
@@ -191,67 +201,36 @@ private fun CastDetailContent(
     posterCardCornerRadiusDp: Int = 12,
     isItemWatched: (MetaPreview) -> Boolean = { false }
 ) {
-    val backgroundColor = NuvioTheme.colors.Background
-    val accentColor = NuvioTheme.colors.Secondary
-
     val allCredits = remember(person.movieCredits, person.tvCredits) {
-        (person.movieCredits + person.tvCredits)
-            .distinctBy { it.id }
-            .sortedByDescending { releaseYearSortKey(it.releaseInfo) }
+        (person.movieCredits + person.tvCredits).distinctBy { it.id }
     }
-    val movieCredits = remember(person.movieCredits) {
-        person.movieCredits.sortedByDescending { releaseYearSortKey(it.releaseInfo) }
+    val showFilmographyFilter = person.movieCredits.isNotEmpty() && person.tvCredits.isNotEmpty()
+    var filter by rememberSaveable(person.tmdbId) { mutableStateOf(FilmographyFilter.ALL) }
+    var newestFirst by rememberSaveable(person.tmdbId) { mutableStateOf(true) }
+    var asList by rememberSaveable { mutableStateOf(false) }
+    val visibleCredits = remember(allCredits, filter, newestFirst, person) {
+        val filtered = when {
+            !showFilmographyFilter || filter == FilmographyFilter.ALL -> allCredits
+            filter == FilmographyFilter.MOVIES -> person.movieCredits.distinctBy { it.id }
+            else -> person.tvCredits.distinctBy { it.id }
+        }
+        if (newestFirst) {
+            filtered.sortedByDescending { releaseYearSortKey(it.releaseInfo) }
+        } else {
+            // Undated titles stay at the end either way round.
+            filtered.sortedBy { releaseYearSortKey(it.releaseInfo).takeIf { year -> year > 0 } ?: Int.MAX_VALUE }
+        }
     }
-    val seriesCredits = remember(person.tvCredits) {
-        person.tvCredits.sortedByDescending { releaseYearSortKey(it.releaseInfo) }
-    }
-    val showFilmographyFilter = movieCredits.isNotEmpty() && seriesCredits.isNotEmpty()
-    var filmographyFilter by rememberSaveable(person.tmdbId) { mutableStateOf(FilmographyFilter.ALL) }
-    val filterTabFocusRequesters = remember { FilmographyFilter.entries.associateWith { FocusRequester() } }
-    // Posters sit under the portrait, so geometric focus search would skip the tabs on D-pad up.
-    val filmographyUpFocusRequester = if (showFilmographyFilter) {
-        filterTabFocusRequesters.getValue(filmographyFilter)
-    } else {
-        FocusRequester.Default
-    }
-    val visibleCredits = when {
-        !showFilmographyFilter -> allCredits
-        filmographyFilter == FilmographyFilter.MOVIES -> movieCredits
-        filmographyFilter == FilmographyFilter.SERIES -> seriesCredits
-        else -> allCredits
-    }
+
     var focusedCreditId by remember(person.tmdbId) { mutableStateOf<String?>(null) }
     val focusedSeries = visibleCredits.firstOrNull {
         it.id == focusedCreditId && it.apiType != "movie" && it.id in person.tvCreditIds
     }
     // Initial focus goes to the first poster once per screen visit, not on every filter change.
     val hasRequestedInitialFocus = remember { mutableStateOf(false) }
-
-    val globalLandscape = LocalLandscapePosterMode.current
-    val filmographyPosterStyle = remember(posterCardCornerRadiusDp, globalLandscape) {
-        if (globalLandscape) {
-            PosterCardStyle(
-                width = 112.dp,
-                height = 240.dp,
-                cornerRadius = posterCardCornerRadiusDp.dp,
-                focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
-                focusedScale = PosterCardDefaults.Style.focusedScale
-            )
-        } else {
-            PosterCardStyle(
-                width = 112.dp,
-                height = 168.dp,
-                cornerRadius = posterCardCornerRadiusDp.dp,
-                focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
-                focusedScale = PosterCardDefaults.Style.focusedScale
-            )
-        }
-    }
-
     val firstPosterFocusRequester = remember { FocusRequester() }
-    var isBiographyTruncated by rememberSaveable(person.tmdbId) { mutableStateOf(false) }
 
-    // Focus restoration state for filmography row
+    // Focus restoration for the filmography grid
     var pendingRestoreItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var restoreFocusToken by rememberSaveable { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -268,102 +247,133 @@ private fun CastDetailContent(
         }
     }
 
-        Box(modifier = Modifier.fillMaxSize().background(backgroundColor)) {
-        // Left accent gradient overlay
-        val accentGradient = remember(accentColor, backgroundColor) {
-            Brush.horizontalGradient(
-                colorStops = arrayOf(
-                    0.0f to accentColor.copy(alpha = 0.26f),
-                    0.12f to accentColor.copy(alpha = 0.18f),
-                    0.28f to accentColor.copy(alpha = 0.10f),
-                    0.45f to accentColor.copy(alpha = 0.04f),
-                    0.60f to Color.Transparent
-                )
-            )
-        }
-        // Accent goes on top of the plain background to provide the Cast theme coloring
-        // (mirrored in RTL so the accent stays on the start side, like the content)
-        Box(
+    Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
+        HeroBackdrop(photo = person.profilePhoto, modifier = Modifier.align(Alignment.TopEnd))
+
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isRtlLayout()) Modifier.graphicsLayer { scaleX = -1f } else Modifier)
-                .background(accentGradient)
-        )
-
-        // Main content
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn()
+                .padding(start = 36.dp, end = 32.dp, top = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                HeroSection(
-                    person = person,
-                    focusedSeries = focusedSeries,
-                    tvAppearances = tvAppearances,
-                    isBiographyExpanded = isBiographyExpanded,
-                    isBiographyTruncated = isBiographyTruncated,
-                    portraitFocusBlocked = pendingRestoreItemId != null && !isBiographyExpanded,
-                    onBiographyTruncationChanged = { isBiographyTruncated = it },
-                    onPortraitClick = {
-                        if (isBiographyExpanded || isBiographyTruncated) {
-                            onBiographyExpandedChange(!isBiographyExpanded)
-                        }
-                    },
-                    modifier = if (isBiographyExpanded) Modifier.weight(1f) else Modifier
-                )
+            PersonSidebar(
+                person = person,
+                allCredits = allCredits,
+                focusedSeries = focusedSeries.takeUnless { isBiographyExpanded },
+                tvAppearances = tvAppearances,
+                showReadMore = !isBiographyExpanded,
+                onReadMore = {
+                    // The grid gets first focus again when the viewer comes back to it.
+                    hasRequestedInitialFocus.value = false
+                    onBiographyExpandedChange(true)
+                },
+                modifier = Modifier.width(SidebarWidth).fillMaxHeight().padding(bottom = 24.dp)
+            )
 
-                AnimatedVisibility(
-                    visible = allCredits.isNotEmpty() && !isBiographyExpanded,
-                    enter = fadeIn() +
-                        expandVertically(expandFrom = Alignment.Top) +
-                        slideInVertically(initialOffsetY = { it / 2 }),
-                    exit = fadeOut() +
-                        shrinkVertically(shrinkTowards = Alignment.Top) +
-                        slideOutVertically(targetOffsetY = { it })
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Spacer(modifier = Modifier.height(48.dp))
+                Row(
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.45f), PillShape)
+                        .border(1.dp, PanelEdge, PillShape)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column {
-                        SectionHeader(
-                            title = stringResource(R.string.cast_detail_filmography),
-                            count = visibleCredits.size
-                        ) {
-                            if (showFilmographyFilter) {
-                                FilmographyFilterTabs(
-                                    selected = filmographyFilter,
-                                    tabFocusRequesters = filterTabFocusRequesters,
-                                    onSelect = { filmographyFilter = it }
-                                )
-                            }
+                    Pill(
+                        text = stringResource(R.string.cast_detail_tab_overview),
+                        selected = isBiographyExpanded,
+                        onClick = {
+                            hasRequestedInitialFocus.value = false
+                            onBiographyExpandedChange(true)
                         }
-                        // Recreate the row per filter so it starts scrolled to the beginning.
-                        Box(
-                            modifier = Modifier.onFocusChanged {
-                                if (!it.hasFocus) focusedCreditId = null
-                            }
-                        ) {
-                            key(filmographyFilter) {
-                                FilmographyRow(
-                                    credits = visibleCredits,
-                                    posterCardStyle = filmographyPosterStyle,
-                                    firstItemFocusRequester = firstPosterFocusRequester,
-                                    hasRequestedInitialFocus = hasRequestedInitialFocus,
-                                    upFocusRequester = filmographyUpFocusRequester,
-                                    restoreItemId = pendingRestoreItemId,
-                                    restoreFocusToken = restoreFocusToken,
-                                    onRestoreFocusHandled = { pendingRestoreItemId = null },
-                                    onItemClick = { item ->
-                                        pendingRestoreItemId = item.id
-                                        onNavigateToDetail(item.id, item.apiType, null)
-                                    },
-                                    onItemLongPress = { item ->
-                                        posterOptions.show(item, null)
-                                    },
-                                    onItemFocused = { item ->
-                                        focusedCreditId = item.id
-                                        if (item.apiType != "movie") onCreditFocused(item.id)
-                                    },
-                                    isItemWatched = isItemWatched
-                                )
-                            }
+                    )
+                    Pill(
+                        text = stringResource(R.string.cast_detail_filmography),
+                        selected = !isBiographyExpanded,
+                        onClick = { onBiographyExpandedChange(false) }
+                    )
+                }
+
+                if (isBiographyExpanded) {
+                    OverviewPanel(
+                        biography = person.biography,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cast_detail_filmography),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = NuvioTheme.colors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (showFilmographyFilter) {
+                            Pill(
+                                text = when (filter) {
+                                    FilmographyFilter.ALL -> stringResource(R.string.cast_detail_filter_all)
+                                    FilmographyFilter.MOVIES -> stringResource(R.string.type_movies)
+                                    FilmographyFilter.SERIES -> stringResource(R.string.type_series_plural)
+                                },
+                                trailingIcon = Icons.Default.KeyboardArrowDown,
+                                outlined = true,
+                                onClick = {
+                                    filter = FilmographyFilter.entries[
+                                        (filter.ordinal + 1) % FilmographyFilter.entries.size
+                                    ]
+                                }
+                            )
+                        }
+                        Pill(
+                            text = stringResource(R.string.cast_detail_sort_release),
+                            trailingIcon = if (newestFirst) {
+                                Icons.Default.ArrowDownward
+                            } else {
+                                Icons.Default.ArrowUpward
+                            },
+                            outlined = true,
+                            onClick = { newestFirst = !newestFirst }
+                        )
+                        Pill(
+                            icon = if (asList) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                            contentDescription = stringResource(
+                                if (asList) R.string.cast_detail_view_grid else R.string.cast_detail_view_list
+                            ),
+                            outlined = true,
+                            onClick = { asList = !asList }
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier.onFocusChanged {
+                            if (!it.hasFocus) focusedCreditId = null
+                        }
+                    ) {
+                        // A new filter or order starts from the top.
+                        key(filter, newestFirst, asList) {
+                            FilmographyGrid(
+                                credits = visibleCredits,
+                                asList = asList,
+                                cornerRadius = posterCardCornerRadiusDp.dp,
+                                firstItemFocusRequester = firstPosterFocusRequester,
+                                hasRequestedInitialFocus = hasRequestedInitialFocus,
+                                restoreItemId = pendingRestoreItemId,
+                                restoreFocusToken = restoreFocusToken,
+                                onRestoreFocusHandled = { pendingRestoreItemId = null },
+                                onItemClick = { item ->
+                                    pendingRestoreItemId = item.id
+                                    onNavigateToDetail(item.id, item.apiType, null)
+                                },
+                                onItemLongPress = { item -> posterOptions.show(item, null) },
+                                onItemFocused = { item ->
+                                    focusedCreditId = item.id
+                                    if (item.apiType != "movie") onCreditFocused(item.id)
+                                },
+                                isItemWatched = isItemWatched
+                            )
                         }
                     }
                 }
@@ -380,268 +390,316 @@ private fun releaseYearSortKey(releaseInfo: String?): Int {
         ?: 0
 }
 
+/** The portrait again, large and faded into the top corner behind the tabs. */
+@Composable
+private fun HeroBackdrop(photo: String?, modifier: Modifier = Modifier) {
+    if (photo.isNullOrBlank()) return
+    val background = NuvioTheme.colors.Background
+    Box(modifier = modifier.padding(end = 40.dp).width(320.dp).height(260.dp)) {
+        AsyncImage(
+            model = photo,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            alpha = 0.55f,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to background,
+                        0.35f to Color.Transparent,
+                        0.65f to Color.Transparent,
+                        1f to background
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to background))
+        )
+    }
+}
+
+/** A rounded button used for the tabs, the filter, the sort order and the layout toggle. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun HeroSection(
-    person: PersonDetail,
-    focusedSeries: MetaPreview?,
-    tvAppearances: Map<String, TvAppearance?>,
-    isBiographyExpanded: Boolean,
-    isBiographyTruncated: Boolean,
-    onBiographyTruncationChanged: (Boolean) -> Unit,
-    onPortraitClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    portraitFocusBlocked: Boolean = false
+private fun Pill(
+    onClick: () -> Unit,
+    text: String? = null,
+    selected: Boolean = false,
+    outlined: Boolean = false,
+    icon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    contentDescription: String? = null
 ) {
-    val portraitFocusRequester = remember { FocusRequester() }
-    val biographyScrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
-
-    LaunchedEffect(isBiographyExpanded) {
-        if (isBiographyExpanded) {
-            biographyScrollState.scrollTo(0)
-            portraitFocusRequester.requestFocusAfterFrames()
+    Card(
+        onClick = onClick,
+        shape = CardDefaults.shape(PillShape),
+        colors = CardDefaults.colors(
+            containerColor = when {
+                selected -> Color.White
+                outlined -> PanelColor
+                else -> Color.Transparent
+            },
+            contentColor = if (selected) Color.Black else Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black
+        ),
+        border = CardDefaults.border(
+            border = Border(BorderStroke(1.dp, if (outlined) PanelEdge else Color.Transparent), shape = PillShape),
+            focusedBorder = Border(NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs), shape = PillShape)
+        ),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (text == null) 10.dp else 16.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (icon != null) {
+                Icon(imageVector = icon, contentDescription = contentDescription, modifier = Modifier.size(18.dp))
+            }
+            if (text != null) {
+                Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            if (trailingIcon != null) {
+                Icon(imageVector = trailingIcon, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
         }
     }
+}
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = NuvioTheme.spacing.xxl, bottom = NuvioTheme.spacing.sm),
-        verticalAlignment = Alignment.Top
-    ) {
-        // Avatar / Profile Photo
-        Card(
-            onClick = onPortraitClick,
-            modifier = Modifier
-                .width(160.dp)
-                .height(240.dp)
-                .focusRequester(portraitFocusRequester)
-                .focusProperties {
-                    canFocus = !portraitFocusBlocked && (isBiographyExpanded || isBiographyTruncated)
-                }
-                .onPreviewKeyEvent { event ->
-                    if (!isBiographyExpanded || event.type != KeyEventType.KeyDown) {
-                        false
-                    } else {
-                        when (event.key) {
-                            Key.DirectionDown -> {
-                                if (biographyScrollState.value < biographyScrollState.maxValue) {
-                                    coroutineScope.launch { biographyScrollState.animateScrollBy(160f) }
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            Key.DirectionUp -> {
-                                if (biographyScrollState.value > 0) {
-                                    coroutineScope.launch { biographyScrollState.animateScrollBy(-160f) }
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            else -> false
-                        }
-                    }
-                },
-            shape = CardDefaults.shape(
-                shape = RoundedCornerShape(NuvioTheme.radii.xl)
-            ),
-            colors = CardDefaults.colors(
-                containerColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent
-            ),
-            border = CardDefaults.border(
-                border = Border(
-                    border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
-                    shape = RoundedCornerShape(NuvioTheme.radii.xl)
-                ),
-                focusedBorder = Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                    shape = RoundedCornerShape(NuvioTheme.radii.xl)
-                )
-            )
-        ) {
-            val bgCardColor = NuvioTheme.colors.SurfaceVariant
-            val bgPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
-            val photo = person.profilePhoto
+/** Portrait and name, the facts card, and the biography (or a focused series' episodes). */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PersonSidebar(
+    person: PersonDetail,
+    allCredits: List<MetaPreview>,
+    focusedSeries: MetaPreview?,
+    tvAppearances: Map<String, TvAppearance?>,
+    showReadMore: Boolean,
+    onReadMore: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var biographyTruncated by remember(person.tmdbId) { mutableStateOf(false) }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val avatarShape = RoundedCornerShape(20.dp)
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(NuvioTheme.radii.xl))
-                    .then(if (photo.isNullOrBlank()) Modifier.background(bgCardColor) else Modifier),
+                    .size(92.dp)
+                    .clip(avatarShape)
+                    .background(NuvioTheme.colors.SurfaceVariant)
+                    .border(1.dp, PanelEdge, avatarShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (!photo.isNullOrBlank()) {
+                if (!person.profilePhoto.isNullOrBlank()) {
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(photo)
-                            .crossfade(true)
-                            .size(
-                                width = with(LocalDensity.current) { 160.dp.roundToPx() },
-                                height = with(LocalDensity.current) { 240.dp.roundToPx() }
-                            )
-                            .build(),
+                        model = person.profilePhoto,
                         contentDescription = person.name,
-                        modifier = Modifier.fillMaxSize(),
-                        placeholder = bgPainter,
-                        error = bgPainter,
-                        fallback = bgPainter,
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Text(
                         text = person.name.firstGraphemeOrNull()?.uppercase() ?: "?",
-                        style = MaterialTheme.typography.displayLarge,
+                        style = MaterialTheme.typography.headlineLarge,
                         color = NuvioTheme.colors.TextTertiary
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(start = 16.dp)) {
+                Text(
+                    text = person.name,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        textDirection = person.name.contentTextDirection()
+                    ),
+                    color = NuvioTheme.colors.TextPrimary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                knownForLabel(person.knownFor)?.let { role ->
+                    Text(
+                        text = role,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NuvioTheme.colors.TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(NuvioTheme.spacing.xl))
+        FactsCard(person = person, allCredits = allCredits)
 
-        // Bio Column
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .then(if (isBiographyExpanded) Modifier.fillMaxHeight() else Modifier)
-                .padding(top = NuvioTheme.spacing.xs)
-        ) {
-            // Name
-            Text(
-                text = person.name,
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                    textDirection = person.name.contentTextDirection()
-                ),
-                color = NuvioTheme.colors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Personal Info Row
-            val strBorn = stringResource(R.string.cast_detail_born)
-            val strBornDied = stringResource(R.string.cast_detail_born_died)
-            val strAge = stringResource(R.string.cast_detail_age)
-            val infoItems = buildList {
-                person.birthday?.let { bday ->
-                    val age = calculateAge(bday, person.deathday)
-                    val ageStr = if (age != null) " (${strAge.format(age)})" else ""
-                    val bdayDisplay = formatDateForDisplay(bday) ?: bday
-                    val deathDisplay = person.deathday?.let { formatDateForDisplay(it) ?: it }
-                    val line = if (deathDisplay != null) {
-                        strBornDied.format(bdayDisplay, deathDisplay) + ageStr
-                    } else {
-                        strBorn.format(bdayDisplay) + ageStr
-                    }
-                    add(line)
-                }
-                person.placeOfBirth?.let { add(it) }
-            }
-            if (infoItems.isNotEmpty()) {
-                infoItems.forEach { info ->
+        val biography = person.biography?.takeIf { it.isNotBlank() }
+        if (focusedSeries != null || biography != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .background(PanelColor, PanelShape)
+                    .border(1.dp, PanelEdge, PanelShape)
+                    .padding(16.dp)
+            ) {
+                if (focusedSeries != null) {
+                    SeriesAppearance(series = focusedSeries, tvAppearances = tvAppearances)
+                } else if (biography != null) {
                     Text(
-                        text = info,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NuvioTheme.colors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = stringResource(R.string.cast_detail_biography),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = NuvioTheme.colors.TextPrimary
                     )
-                    Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
-                }
-                Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
-            }
-
-            // Biography, or the focused series' episodes
-            if (focusedSeries != null && !isBiographyExpanded) {
-                SeriesAppearance(series = focusedSeries, tvAppearances = tvAppearances)
-            } else person.biography?.let { bio ->
-                if (isBiographyExpanded) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .verticalScroll(biographyScrollState)
-                    ) {
-                        Text(
-                            text = bio,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                lineHeight = 20.sp,
-                                textDirection = bio.contentTextDirection()
-                            ),
-                            color = NuvioTheme.colors.TextSecondary,
-                            modifier = Modifier.padding(end = NuvioTheme.spacing.md)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
                     Text(
-                        text = stringResource(R.string.hero_synopsis_dismiss_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NuvioTheme.colors.TextTertiary
-                    )
-                } else {
-                    Text(
-                        text = bio,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            lineHeight = 20.sp,
-                            textDirection = bio.contentTextDirection()
+                        text = biography,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            lineHeight = 18.sp,
+                            textDirection = biography.contentTextDirection()
                         ),
                         color = NuvioTheme.colors.TextSecondary,
-                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { result ->
-                            if (result.hasVisualOverflow != isBiographyTruncated) {
-                                onBiographyTruncationChanged(result.hasVisualOverflow)
-                            }
-                        }
+                        onTextLayout = { biographyTruncated = it.hasVisualOverflow },
+                        modifier = Modifier.weight(1f, fill = false).padding(top = 8.dp)
                     )
+                    if (biographyTruncated && showReadMore) {
+                        Box(modifier = Modifier.padding(top = 10.dp)) {
+                            Pill(
+                                text = stringResource(R.string.cast_detail_read_more),
+                                trailingIcon = Icons.Default.KeyboardArrowDown,
+                                outlined = true,
+                                onClick = onReadMore
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SectionHeader(
-    title: String,
-    count: Int,
-    trailingContent: @Composable () -> Unit = {}
-) {
-    Row(
+private fun knownForLabel(department: String?): String? = when (department) {
+    null -> null
+    "Acting" -> stringResource(R.string.cast_role_actor)
+    "Directing" -> stringResource(R.string.cast_role_director)
+    "Writing" -> stringResource(R.string.cast_role_writer)
+    "Production" -> stringResource(R.string.cast_role_producer)
+    else -> department
+}
+
+@Composable
+private fun FactsCard(person: PersonDetail, allCredits: List<MetaPreview>) {
+    val ageFormat = stringResource(R.string.cast_detail_age)
+    val born = person.birthday?.let { birthday ->
+        val date = formatDateForDisplay(birthday) ?: birthday
+        val age = calculateAge(birthday, person.deathday)
+        // For someone who has died the age belongs on the line with that date.
+        if (age != null && person.deathday == null) "$date (${ageFormat.format(age)})" else date
+    }
+    val died = person.deathday?.let { deathday ->
+        val date = formatDateForDisplay(deathday) ?: deathday
+        val age = person.birthday?.let { calculateAge(it, deathday) }
+        if (age != null) "$date (${ageFormat.format(age)})" else date
+    }
+    val firstYear = allCredits.map { releaseYearSortKey(it.releaseInfo) }.filter { it > 0 }.minOrNull()
+    val credits = if (allCredits.isEmpty()) {
+        null
+    } else {
+        listOfNotNull(
+            stringResource(R.string.cast_detail_credits_value, allCredits.size),
+            firstYear?.let { stringResource(R.string.cast_detail_since, it.toString()) }
+        ).joinToString(" • ")
+    }
+    if (born == null && died == null && person.placeOfBirth == null && credits == null) return
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = NuvioTheme.spacing.md, bottom = NuvioTheme.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
+            .background(PanelColor, PanelShape)
+            .border(1.dp, PanelEdge, PanelShape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        born?.let { FactRow(Icons.Default.Cake, stringResource(R.string.cast_detail_label_born), it) }
+        died?.let { FactRow(Icons.Default.Event, stringResource(R.string.cast_detail_label_died), it) }
+        person.placeOfBirth?.let {
+            FactRow(Icons.Default.Place, stringResource(R.string.cast_detail_label_birthplace), it)
+        }
+        credits?.let { FactRow(Icons.Default.Movie, stringResource(R.string.cast_detail_label_credits), it) }
+    }
+}
+
+@Composable
+private fun FactRow(icon: ImageVector, label: String, value: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = NuvioTheme.colors.TextTertiary,
+            modifier = Modifier.padding(top = 1.dp).size(14.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = NuvioTheme.colors.TextSecondary,
+            modifier = Modifier.padding(start = 10.dp).width(72.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = NuvioTheme.colors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** The whole biography; up and down scroll it. */
+@Composable
+private fun OverviewPanel(biography: String?, modifier: Modifier = Modifier) {
+    if (biography.isNullOrBlank()) return
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    var isFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { focusRequester.requestFocusAfterFrames() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color.Black.copy(alpha = 0.45f), PanelShape)
+            .border(1.dp, if (isFocused) Color.White.copy(alpha = 0.5f) else PanelEdge, PanelShape)
+            .focusRequester(focusRequester)
+            .onFocusChanged { isFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val step = when (event.key) {
+                    Key.DirectionDown -> if (scrollState.value < scrollState.maxValue) 160f else 0f
+                    Key.DirectionUp -> if (scrollState.value > 0) -160f else 0f
+                    else -> 0f
+                }
+                if (step != 0f) coroutineScope.launch { scrollState.animateScrollBy(step) }
+                step != 0f
+            }
+            .focusable()
+            .padding(20.dp)
     ) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontWeight = FontWeight.SemiBold
+            text = biography,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                lineHeight = 22.sp,
+                textDirection = biography.contentTextDirection()
             ),
-            color = NuvioTheme.colors.TextPrimary
+            color = NuvioTheme.colors.TextSecondary,
+            modifier = Modifier.verticalScroll(scrollState)
         )
-        Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
-        Text(
-            text = "$count",
-            style = MaterialTheme.typography.labelMedium,
-            color = NuvioTheme.colors.TextTertiary,
-            modifier = Modifier
-                .background(
-                    color = NuvioTheme.colors.SurfaceVariant,
-                    shape = RoundedCornerShape(NuvioTheme.radii.xs)
-                )
-                .padding(horizontal = NuvioTheme.spacing.sm, vertical = NuvioTheme.spacing.xxs)
-        )
-        Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
-        trailingContent()
     }
 }
 
@@ -656,15 +714,21 @@ private fun SeriesAppearance(
     val seasonFormat = stringResource(R.string.episodes_season)
     val role = appearance?.characters?.joinToString(", ").orEmpty()
     Text(
-        text = listOf(stringResource(R.string.cast_detail_in_series, series.name), role)
-            .filter { it.isNotBlank() }
-            .joinToString(" · "),
-        style = MaterialTheme.typography.titleMedium,
+        text = stringResource(R.string.cast_detail_in_series, series.name),
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         color = NuvioTheme.colors.TextPrimary,
-        maxLines = 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis
     )
-    Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
+    if (role.isNotBlank()) {
+        Text(
+            text = role,
+            style = MaterialTheme.typography.bodySmall,
+            color = NuvioTheme.colors.TextTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
     val summary = when {
         appearance != null -> formatTvAppearance(appearance) { seasonFormat.format(it) }
             .ifEmpty { stringResource(R.string.cast_detail_no_episodes) }
@@ -675,68 +739,31 @@ private fun SeriesAppearance(
         text = summary,
         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
         color = NuvioTheme.colors.TextSecondary,
-        maxLines = 4,
-        overflow = TextOverflow.Ellipsis
+        maxLines = 10,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 8.dp)
     )
-}
-
-private enum class FilmographyFilter { ALL, MOVIES, SERIES }
-
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
-@Composable
-private fun FilmographyFilterTabs(
-    selected: FilmographyFilter,
-    tabFocusRequesters: Map<FilmographyFilter, FocusRequester>,
-    onSelect: (FilmographyFilter) -> Unit
-) {
-    val filters = FilmographyFilter.entries
-    TabRow(
-        selectedTabIndex = filters.indexOf(selected),
-        modifier = Modifier.focusRestorer { tabFocusRequesters.getValue(selected) }
-    ) {
-        filters.forEach { filter ->
-            Tab(
-                selected = filter == selected,
-                onFocus = { onSelect(filter) },
-                onClick = { onSelect(filter) },
-                modifier = Modifier.focusRequester(tabFocusRequesters.getValue(filter))
-            ) {
-                Text(
-                    text = when (filter) {
-                        FilmographyFilter.ALL -> stringResource(R.string.cast_detail_filter_all)
-                        FilmographyFilter.MOVIES -> stringResource(R.string.type_movies)
-                        FilmographyFilter.SERIES -> stringResource(R.string.type_series_plural)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(
-                        horizontal = NuvioTheme.spacing.lg,
-                        vertical = NuvioTheme.spacing.xs
-                    )
-                )
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun FilmographyRow(
+private fun FilmographyGrid(
     credits: List<MetaPreview>,
-    posterCardStyle: PosterCardStyle,
+    asList: Boolean,
+    cornerRadius: Dp,
     firstItemFocusRequester: FocusRequester,
     hasRequestedInitialFocus: androidx.compose.runtime.MutableState<Boolean>,
-    upFocusRequester: FocusRequester = FocusRequester.Default,
-    restoreItemId: String? = null,
-    restoreFocusToken: Int = 0,
-    onRestoreFocusHandled: () -> Unit = {},
+    restoreItemId: String?,
+    restoreFocusToken: Int,
+    onRestoreFocusHandled: () -> Unit,
     onItemClick: (MetaPreview) -> Unit,
-    onItemLongPress: (MetaPreview) -> Unit = {},
-    onItemFocused: (MetaPreview) -> Unit = {},
-    isItemWatched: (MetaPreview) -> Boolean = { false }
+    onItemLongPress: (MetaPreview) -> Unit,
+    onItemFocused: (MetaPreview) -> Unit,
+    isItemWatched: (MetaPreview) -> Boolean
 ) {
     val restoreFocusRequester = remember { FocusRequester() }
     var restorePending by remember { mutableStateOf(false) }
-    val lazyListState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
 
     LaunchedEffect(restoreFocusToken) {
         if (restoreFocusToken <= 0 || restoreItemId == null) {
@@ -750,16 +777,22 @@ private fun FilmographyRow(
             return@LaunchedEffect
         }
         restorePending = true
+        if (gridState.layoutInfo.visibleItemsInfo.none { it.index == targetIndex }) {
+            gridState.scrollToItem(targetIndex)
+        }
         restoreFocusRequester.requestFocusAfterFrames()
     }
 
-    LazyRow(
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(if (asList) 1 else 4),
+        state = gridState,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .focusRestorer { if (restorePending) restoreFocusRequester else firstItemFocusRequester },
-        state = lazyListState,
-        contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+        // Room for the focus ring, which is drawn outside the card.
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (asList) 6.dp else 14.dp)
     ) {
         itemsIndexed(
             items = credits,
@@ -767,19 +800,29 @@ private fun FilmographyRow(
         ) { index, item ->
             val isRestoreTarget = item.id == restoreItemId
             val isFirstItem = index == 0
-            val itemFocusRequester = when {
+            val requester = when {
                 isRestoreTarget -> restoreFocusRequester
                 isFirstItem -> firstItemFocusRequester
                 else -> null
             }
-
-            GridContentCard(
+            CreditCard(
                 item = item,
-                onClick = { onItemClick(item) },
-                onLongPress = { onItemLongPress(item) },
+                asList = asList,
+                cornerRadius = cornerRadius,
                 isWatched = isItemWatched(item),
+                onClick = { onItemClick(item) },
+                onLongClick = { onItemLongPress(item) },
                 modifier = Modifier
-                    .focusProperties { up = upFocusRequester }
+                    .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
+                    .onFocusChanged {
+                        if (it.isFocused) {
+                            onItemFocused(item)
+                            if (isRestoreTarget && restoreFocusToken > 0) {
+                                onRestoreFocusHandled()
+                                restorePending = false
+                            }
+                        }
+                    }
                     .then(
                         if (isFirstItem) {
                             Modifier.onGloballyPositioned {
@@ -791,18 +834,132 @@ private fun FilmographyRow(
                         } else {
                             Modifier
                         }
-                    ),
-                posterCardStyle = posterCardStyle,
-                showLabel = true,
-                focusRequester = itemFocusRequester,
-                onFocused = {
-                    onItemFocused(item)
-                    if (isRestoreTarget && restoreFocusToken > 0) {
-                        onRestoreFocusHandled()
-                        restorePending = false
-                    }
-                }
+                    )
             )
+        }
+    }
+}
+
+/** Artwork with title, year, kind and rating: a tile in the grid, a line in the list. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun CreditCard(
+    item: MetaPreview,
+    asList: Boolean,
+    cornerRadius: Dp,
+    isWatched: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val kind = stringResource(if (item.apiType == "movie") R.string.type_movie else R.string.type_series)
+    val subtitle = listOfNotNull(item.releaseInfo?.takeIf { it.isNotBlank() }, kind).joinToString(" • ")
+    val rating = item.imdbRating?.takeIf { it > 0f }?.let { String.format(Locale.getDefault(), "%.1f", it) }
+
+    @Composable
+    fun Artwork(artworkModifier: Modifier) {
+        Box(modifier = artworkModifier.clip(shape).background(NuvioTheme.colors.SurfaceVariant)) {
+            if (!item.poster.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.poster,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (isWatched) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .background(Color.Black.copy(alpha = 0.7f), PillShape)
+                        .padding(3.dp)
+                        .size(12.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun Labels(labelModifier: Modifier) {
+        Row(modifier = labelModifier, verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NuvioTheme.colors.TextPrimary,
+                    maxLines = if (asList) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NuvioTheme.colors.TextTertiary,
+                    maxLines = 1
+                )
+            }
+            if (rating != null) {
+                Row(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .background(Color(0xFF3A2E17), PillShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFFD36B),
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Text(text = rating, style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+            }
+        }
+    }
+
+    val border = CardDefaults.border(
+        focusedBorder = Border(NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs), shape = shape)
+    )
+    val colors = CardDefaults.colors(
+        containerColor = Color.Transparent,
+        focusedContainerColor = if (asList) Color.White.copy(alpha = 0.10f) else Color.Transparent
+    )
+
+    if (asList) {
+        Card(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = CardDefaults.shape(shape),
+            colors = colors,
+            border = border,
+            scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+        ) {
+            Row(modifier = Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(Modifier.size(56.dp))
+                Labels(Modifier.weight(1f).padding(start = 12.dp, end = 6.dp))
+            }
+        }
+    } else {
+        Column {
+            Card(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                modifier = modifier.fillMaxWidth().aspectRatio(1f),
+                shape = CardDefaults.shape(shape),
+                colors = colors,
+                border = border,
+                scale = CardDefaults.scale(focusedScale = 1.04f, pressedScale = 1f)
+            ) {
+                Artwork(Modifier.fillMaxSize())
+            }
+            Labels(Modifier.fillMaxWidth().padding(top = 6.dp))
         }
     }
 }
@@ -812,133 +969,46 @@ private fun FilmographyRow(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun CastDetailSkeleton(personName: String) {
-    val backgroundColor = NuvioTheme.colors.Background
-    val accentColor = NuvioTheme.colors.Secondary
     val shimmerBrush = rememberShimmerBrush()
 
-    Box(modifier = Modifier.fillMaxSize().background(backgroundColor)) {
-        val accentGradient = remember(accentColor, backgroundColor) {
-            Brush.horizontalGradient(
-                colorStops = arrayOf(
-                    0.0f to accentColor.copy(alpha = 0.26f),
-                    0.12f to accentColor.copy(alpha = 0.18f),
-                    0.28f to accentColor.copy(alpha = 0.10f),
-                    0.45f to accentColor.copy(alpha = 0.04f),
-                    0.60f to Color.Transparent
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NuvioTheme.colors.Background)
+            .padding(start = 36.dp, end = 32.dp, top = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp)
+    ) {
+        Column(
+            modifier = Modifier.width(SidebarWidth),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.size(92.dp).clip(RoundedCornerShape(20.dp)).background(shimmerBrush))
+                Text(
+                    text = personName,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = NuvioTheme.colors.TextPrimary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 16.dp)
                 )
-            )
+            }
+            Box(modifier = Modifier.fillMaxWidth().height(90.dp).clip(PanelShape).background(shimmerBrush))
+            Box(modifier = Modifier.fillMaxWidth().height(220.dp).clip(PanelShape).background(shimmerBrush))
         }
-        // Accent gradient provides skeleton color depth
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isRtlLayout()) Modifier.graphicsLayer { scaleX = -1f } else Modifier)
-                .background(accentGradient)
-        )
-
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Hero skeleton
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = NuvioTheme.spacing.xxl, bottom = NuvioTheme.spacing.sm),
-                verticalAlignment = Alignment.Top
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(160.dp)
-                        .height(240.dp)
-                        .clip(RoundedCornerShape(NuvioTheme.radii.xl))
-                        .background(shimmerBrush)
-                )
-
-                Spacer(modifier = Modifier.width(NuvioTheme.spacing.xl))
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(top = NuvioTheme.spacing.xs)
-                ) {
-                    Text(
-                        text = personName,
-                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                        color = NuvioTheme.colors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    repeat(3) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(if (it == 0) 0.60f else if (it == 1) 0.48f else 0.72f)
-                                .height(14.dp)
-                                .clip(RoundedCornerShape(NuvioTheme.radii.xs))
-                                .background(shimmerBrush)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-
+        Column(modifier = Modifier.weight(1f)) {
+            Spacer(modifier = Modifier.height(48.dp))
+            Box(modifier = Modifier.width(220.dp).height(36.dp).clip(PillShape).background(shimmerBrush))
+            Spacer(modifier = Modifier.height(64.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                repeat(4) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.86f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(NuvioTheme.radii.xs))
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(PosterCardDefaults.Style.cornerRadius))
                             .background(shimmerBrush)
                     )
-                }
-            }
-
-            // Filmography header skeleton
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = NuvioTheme.spacing.md, bottom = NuvioTheme.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(140.dp)
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(NuvioTheme.radii.xs))
-                        .background(shimmerBrush)
-                )
-                Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(18.dp)
-                        .clip(RoundedCornerShape(NuvioTheme.radii.xs))
-                        .background(shimmerBrush)
-                )
-            }
-
-            // Filmography row skeleton
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = NuvioTheme.spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-            ) {
-                repeat(7) {
-                    Column(modifier = Modifier.width(112.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .width(112.dp)
-                                .height(168.dp)
-                                .clip(RoundedCornerShape(PosterCardDefaults.Style.cornerRadius))
-                                .background(shimmerBrush)
-                        )
-                        Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(NuvioTheme.spacing.lg)
-                                .clip(RoundedCornerShape(NuvioTheme.radii.xs))
-                                .background(shimmerBrush)
-                        )
-                    }
                 }
             }
         }

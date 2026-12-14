@@ -135,10 +135,10 @@ internal fun AutoSyncedChip(subtitleUrl: String, selected: Boolean) {
     val synced = status?.takeIf { it.url == subtitleUrl }?.state == AutoSyncState.SYNCED
     if (!selected || !synced) return
 
-    val contentColor = NuvioTheme.colors.OnSecondary.copy(alpha = 0.9f)
+    val contentColor = Color.White.copy(alpha = 0.85f)
     Row(
         modifier = Modifier
-            .background(NuvioTheme.colors.OnSecondary.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+            .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(999.dp))
             .padding(horizontal = NuvioTheme.spacing.sm, vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,

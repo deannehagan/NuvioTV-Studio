@@ -3664,7 +3664,17 @@
     <string name="subtitle_sync_pill_no_fit">Subtitles may not match. Try another track.</string>
     <string name="subtitle_sync_pill_no_reference">Couldn\'t sync subtitles</string>
     <string name="subtitle_sync_pill_failed">Subtitle sync failed. Try another track.</string>
-    <string name="subtitle_drawer_manual_sync">Manual sync (0.5s steps)</string>
+    <string name="cd_restart">Restart</string>
+    <string name="player_ends_at_inline">ends at %1$s</string>
+    <string name="subtitle_panel_off">Off</string>
+    <string name="audio_panel_title">Audio tracks</string>
+    <string name="audio_panel_sync">Audio Sync</string>
+    <string name="subtitle_panel_manual_sync">Manual Sync</string>
+    <string name="subtitle_panel_manual_sync_hint">-0.5s, +0.5s, etc.</string>
+    <string name="subtitle_panel_fine_adjust">Fine adjust</string>
+    <string name="subtitle_panel_sync_to_line">Sync to a line</string>
+    <string name="subtitle_panel_more">More…</string>
+    <string name="subtitle_panel_language_title">%1$s subtitles</string>
     <string name="subtitle_drawer_settings">Subtitle settings</string>
     <string name="pause_runtime_minutes">%1$d min</string>
     <string name="xray_in_scene">X-Ray · In this scene</string>
@@ -3676,4 +3686,18 @@
     <string name="cast_detail_in_series">In %1$s</string>
     <string name="cast_detail_loading_episodes">Loading episodes…</string>
     <string name="cast_detail_episodes_unavailable">Episodes unavailable right now</string>
+    <string name="cast_detail_tab_overview">Overview</string>
+    <string name="cast_detail_sort_release">Release Date</string>
+    <string name="cast_detail_view_grid">Show as grid</string>
+    <string name="cast_detail_view_list">Show as list</string>
+    <string name="cast_detail_biography">Biography</string>
+    <string name="cast_detail_read_more">Read More</string>
+    <string name="cast_detail_label_born">Born</string>
+    <string name="cast_detail_label_died">Died</string>
+    <string name="cast_detail_label_birthplace">Birthplace</string>
+    <string name="cast_detail_label_credits">Credits</string>
+    <string name="cast_detail_credits_value">%1$d titles</string>
+    <string name="cast_detail_since">since %1$s</string>
+    <string name="cast_role_actor">Actor</string>
+    <string name="cast_role_producer">Producer</string>
 </resources>
