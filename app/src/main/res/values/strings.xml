@@ -3673,4 +3673,7 @@
     <string name="xray_downloading">Downloading X-Ray… %1$d%%</string>
     <string name="xray_download_failed">Download failed. Try again</string>
     <string name="cast_detail_no_episodes">TMDB lists no episodes for this credit</string>
+    <string name="cast_detail_in_series">In %1$s</string>
+    <string name="cast_detail_loading_episodes">Loading episodes…</string>
+    <string name="cast_detail_episodes_unavailable">Episodes unavailable right now</string>
 </resources>

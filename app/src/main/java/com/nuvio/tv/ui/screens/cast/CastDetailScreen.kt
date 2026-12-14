@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -221,7 +221,9 @@ private fun CastDetailContent(
         else -> allCredits
     }
     var focusedCreditId by remember(person.tmdbId) { mutableStateOf<String?>(null) }
-    val focusedSeries = visibleCredits.firstOrNull { it.id == focusedCreditId && it.apiType != "movie" }
+    val focusedSeries = visibleCredits.firstOrNull {
+        it.id == focusedCreditId && it.apiType != "movie" && it.id in person.tvCreditIds
+    }
     // Initial focus goes to the first poster once per screen visit, not on every filter change.
     val hasRequestedInitialFocus = remember { mutableStateOf(false) }
 
@@ -296,6 +298,8 @@ private fun CastDetailContent(
             Column(modifier = Modifier.fillMaxSize()) {
                 HeroSection(
                     person = person,
+                    focusedSeries = focusedSeries,
+                    tvAppearances = tvAppearances,
                     isBiographyExpanded = isBiographyExpanded,
                     isBiographyTruncated = isBiographyTruncated,
                     portraitFocusBlocked = pendingRestoreItemId != null && !isBiographyExpanded,
@@ -329,40 +333,37 @@ private fun CastDetailContent(
                                     onSelect = { filmographyFilter = it }
                                 )
                             }
-                            if (seriesCredits.isNotEmpty()) {
-                                FocusedSeriesAppearance(
-                                    series = focusedSeries,
-                                    appearance = focusedSeries?.let { tvAppearances[it.id] },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = NuvioTheme.spacing.lg)
-                                )
-                            }
                         }
                         // Recreate the row per filter so it starts scrolled to the beginning.
-                        key(filmographyFilter) {
-                            FilmographyRow(
-                                credits = visibleCredits,
-                                posterCardStyle = filmographyPosterStyle,
-                                firstItemFocusRequester = firstPosterFocusRequester,
-                                hasRequestedInitialFocus = hasRequestedInitialFocus,
-                                upFocusRequester = filmographyUpFocusRequester,
-                                restoreItemId = pendingRestoreItemId,
-                                restoreFocusToken = restoreFocusToken,
-                                onRestoreFocusHandled = { pendingRestoreItemId = null },
-                                onItemClick = { item ->
-                                    pendingRestoreItemId = item.id
-                                    onNavigateToDetail(item.id, item.apiType, null)
-                                },
-                                onItemLongPress = { item ->
-                                    posterOptions.show(item, null)
-                                },
-                                onItemFocused = { item ->
-                                    focusedCreditId = item.id
-                                    if (item.apiType != "movie") onCreditFocused(item.id)
-                                },
-                                isItemWatched = isItemWatched
-                            )
+                        Box(
+                            modifier = Modifier.onFocusChanged {
+                                if (!it.hasFocus) focusedCreditId = null
+                            }
+                        ) {
+                            key(filmographyFilter) {
+                                FilmographyRow(
+                                    credits = visibleCredits,
+                                    posterCardStyle = filmographyPosterStyle,
+                                    firstItemFocusRequester = firstPosterFocusRequester,
+                                    hasRequestedInitialFocus = hasRequestedInitialFocus,
+                                    upFocusRequester = filmographyUpFocusRequester,
+                                    restoreItemId = pendingRestoreItemId,
+                                    restoreFocusToken = restoreFocusToken,
+                                    onRestoreFocusHandled = { pendingRestoreItemId = null },
+                                    onItemClick = { item ->
+                                        pendingRestoreItemId = item.id
+                                        onNavigateToDetail(item.id, item.apiType, null)
+                                    },
+                                    onItemLongPress = { item ->
+                                        posterOptions.show(item, null)
+                                    },
+                                    onItemFocused = { item ->
+                                        focusedCreditId = item.id
+                                        if (item.apiType != "movie") onCreditFocused(item.id)
+                                    },
+                                    isItemWatched = isItemWatched
+                                )
+                            }
                         }
                     }
                 }
@@ -383,6 +384,8 @@ private fun releaseYearSortKey(releaseInfo: String?): Int {
 @Composable
 private fun HeroSection(
     person: PersonDetail,
+    focusedSeries: MetaPreview?,
+    tvAppearances: Map<String, TvAppearance?>,
     isBiographyExpanded: Boolean,
     isBiographyTruncated: Boolean,
     onBiographyTruncationChanged: (Boolean) -> Unit,
@@ -556,8 +559,10 @@ private fun HeroSection(
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
             }
 
-            // Biography
-            person.biography?.let { bio ->
+            // Biography, or the focused series' episodes
+            if (focusedSeries != null && !isBiographyExpanded) {
+                SeriesAppearance(series = focusedSeries, tvAppearances = tvAppearances)
+            } else person.biography?.let { bio ->
                 if (isBiographyExpanded) {
                     Box(
                         modifier = Modifier
@@ -608,7 +613,7 @@ private fun HeroSection(
 private fun SectionHeader(
     title: String,
     count: Int,
-    trailingContent: @Composable RowScope.() -> Unit = {}
+    trailingContent: @Composable () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -640,30 +645,38 @@ private fun SectionHeader(
     }
 }
 
-/** The episodes of the focused series this person is in. Keeps its height when empty. */
+/** The episodes of the focused series this person is in; shown where the biography sits. */
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun FocusedSeriesAppearance(
-    series: MetaPreview?,
-    appearance: TvAppearance?,
-    modifier: Modifier = Modifier
+private fun SeriesAppearance(
+    series: MetaPreview,
+    tvAppearances: Map<String, TvAppearance?>
 ) {
+    val appearance = tvAppearances[series.id]
     val seasonFormat = stringResource(R.string.episodes_season)
-    val noEpisodes = stringResource(R.string.cast_detail_no_episodes)
-    val text = if (series == null || appearance == null) {
-        ""
-    } else {
-        val summary = formatTvAppearance(appearance) { seasonFormat.format(it) }.ifEmpty { noEpisodes }
-        val role = appearance.characters.joinToString(", ")
-        listOf(series.name, role).filter { it.isNotBlank() }.joinToString(" · ") + "\n" + summary
+    val role = appearance?.characters?.joinToString(", ").orEmpty()
+    Text(
+        text = listOf(stringResource(R.string.cast_detail_in_series, series.name), role)
+            .filter { it.isNotBlank() }
+            .joinToString(" · "),
+        style = MaterialTheme.typography.titleMedium,
+        color = NuvioTheme.colors.TextPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+    Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
+    val summary = when {
+        appearance != null -> formatTvAppearance(appearance) { seasonFormat.format(it) }
+            .ifEmpty { stringResource(R.string.cast_detail_no_episodes) }
+        series.id in tvAppearances -> stringResource(R.string.cast_detail_episodes_unavailable)
+        else -> stringResource(R.string.cast_detail_loading_episodes)
     }
     Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
+        text = summary,
+        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
         color = NuvioTheme.colors.TextSecondary,
-        minLines = 3,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
+        maxLines = 4,
+        overflow = TextOverflow.Ellipsis
     )
 }
 
