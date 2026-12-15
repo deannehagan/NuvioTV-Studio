@@ -304,13 +304,14 @@ android {
         abi {
             isEnable = !buildingAppBundle
             reset()
-            // Real Fire TV and Android TV hardware is essentially all arm64-v8a; the only
-            // exception is a couple of very old first-generation Fire TV Sticks, which use
-            // armeabi-v7a (testerArm32Only). No universal/x86 build is produced for devices.
+            // Fire TV and Android TV hardware splits between 32-bit (several Fire TV Stick
+            // generations) and 64-bit (newer Fire TV and most Android TV sets), so both are
+            // built by default. testerArm32Only narrows a local build to just the 32-bit one.
+            // No universal/x86 build is produced for devices.
             if (testerArm32Only) {
                 include("armeabi-v7a")
             } else {
-                include("arm64-v8a")
+                include("armeabi-v7a", "arm64-v8a")
             }
             isUniversalApk = false
         }

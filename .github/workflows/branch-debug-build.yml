@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   full-debug-build:
-    name: Build fullDebug APK (arm64-v8a)
+    name: Build fullDebug APK (armeabi-v7a + arm64-v8a)
     runs-on: ubuntu-latest
 
     steps:
@@ -97,11 +97,21 @@ jobs:
       - name: Test updater and Usenet and build fullDebug APK
         run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*AddonMapper*' --tests '*XRay*' --tests '*PlayerFormatBadges*' --tests '*TvAppearance*' --tests '*TmdbMetadataServiceTest' --tests '*BitrateAwareLoadControl*' --tests '*Netflix*' --tests '*PillNav*' --tests '*LiveTv*' --tests '*Connection*' --tests '*ranking*' --tests '*WatchStatus*' --tests '*Library*' --tests '*PosterOptions*' --tests '*WatchProgress*' --tests '*TrackingPlayback*' :app:assembleFullDebug --max-workers=2 --continue --stacktrace
 
-      - name: Report APK size
+      - name: Report APK sizes
         if: always()
-        run: ls -l app/build/outputs/apk/full/debug/app-full-arm64-v8a-debug.apk
+        run: ls -l app/build/outputs/apk/full/debug/app-full-armeabi-v7a-debug.apk app/build/outputs/apk/full/debug/app-full-arm64-v8a-debug.apk
 
-      - name: Upload arm64-v8a APK (Fire TV / Android TV)
+      - name: Upload armeabi-v7a APK (32-bit Fire TV / Android TV)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-full-armeabi-v7a-debug
+          path: app/build/outputs/apk/full/debug/app-full-armeabi-v7a-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload arm64-v8a APK (64-bit Fire TV / Android TV)
         if: always()
         uses: actions/upload-artifact@v7
         with:
