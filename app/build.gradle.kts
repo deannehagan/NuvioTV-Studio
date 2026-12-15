@@ -112,11 +112,6 @@ fun truthy(value: String?): Boolean {
 
 val buildingAppBundle = gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
 val testerArm32Only = truthy(providers.gradleProperty("testerArm32Only").orNull)
-// CI matrix builds: when set, restrict this invocation to exactly one output instead of
-// building all four (universal, armeabi-v7a, arm64-v8a, x86_64) in one pass, so parallel
-// CI jobs each do a fraction of the packaging work. "universal" keeps the full, all-ABI
-// bundle; any other value is passed straight to splits.abi.include().
-val ciOnlyAbi = providers.gradleProperty("ciOnlyAbi").orNull?.trim()?.takeIf { it.isNotBlank() }
 val useDebugReleaseSigning = env("CI_USE_DEBUG_SIGNING").equals("true", ignoreCase = true)
 val useLocalFfmpegDecoder = truthy(
     providers.gradleProperty("useLocalFfmpegDecoder").orNull
@@ -309,19 +304,15 @@ android {
         abi {
             isEnable = !buildingAppBundle
             reset()
-            if (ciOnlyAbi != null && ciOnlyAbi != "universal") {
-                // One CI matrix leg building just this architecture's APK.
-                include(ciOnlyAbi)
-                isUniversalApk = false
-            } else if (testerArm32Only) {
+            // Real Fire TV and Android TV hardware is essentially all arm64-v8a; the only
+            // exception is a couple of very old first-generation Fire TV Sticks, which use
+            // armeabi-v7a (testerArm32Only). No universal/x86 build is produced for devices.
+            if (testerArm32Only) {
                 include("armeabi-v7a")
-                isUniversalApk = false
             } else {
-                include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-                // ciOnlyAbi == "universal" still needs every ABI's native libs present to
-                // produce a real universal APK, so it falls through to the full include list.
-                isUniversalApk = true
+                include("arm64-v8a")
             }
+            isUniversalApk = false
         }
     }
 
