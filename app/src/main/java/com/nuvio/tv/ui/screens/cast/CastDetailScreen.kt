@@ -39,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -248,8 +247,6 @@ private fun CastDetailContent(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
-        HeroBackdrop(photo = person.profilePhoto, modifier = Modifier.align(Alignment.TopEnd))
-
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -390,40 +387,6 @@ private fun releaseYearSortKey(releaseInfo: String?): Int {
         ?: 0
 }
 
-/** The portrait again, large and faded into the top corner behind the tabs. */
-@Composable
-private fun HeroBackdrop(photo: String?, modifier: Modifier = Modifier) {
-    if (photo.isNullOrBlank()) return
-    val background = NuvioTheme.colors.Background
-    Box(modifier = modifier.padding(end = 40.dp).width(320.dp).height(260.dp)) {
-        AsyncImage(
-            model = photo,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
-            alpha = 0.55f,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0f to background,
-                        0.35f to Color.Transparent,
-                        0.65f to Color.Transparent,
-                        1f to background
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to background))
-        )
-    }
-}
-
 /** A rounded button used for the tabs, the filter, the sort order and the layout toggle. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -488,11 +451,15 @@ private fun PersonSidebar(
     var biographyTruncated by remember(person.tmdbId) { mutableStateOf(false) }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Column {
             val avatarShape = RoundedCornerShape(20.dp)
             Box(
                 modifier = Modifier
-                    .size(92.dp)
+                    .fillMaxWidth()
+                    // TMDB profile photos are close to a 2:3 portrait, so matching that ratio
+                    // here means Crop barely has to crop anything — the earlier small square
+                    // avatar forced a 1:1 box, which is what was cutting faces off.
+                    .aspectRatio(2f / 3f)
                     .clip(avatarShape)
                     .background(NuvioTheme.colors.SurfaceVariant)
                     .border(1.dp, PanelEdge, avatarShape),
@@ -503,18 +470,20 @@ private fun PersonSidebar(
                         model = person.profilePhoto,
                         contentDescription = person.name,
                         contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
+                        // Centered rather than top-anchored: a top crop on a photo with any
+                        // headroom above the subject cuts the chin off instead of the forehead.
+                        alignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Text(
                         text = person.name.firstGraphemeOrNull()?.uppercase() ?: "?",
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.displayMedium,
                         color = NuvioTheme.colors.TextTertiary
                     )
                 }
             }
-            Column(modifier = Modifier.padding(start = 16.dp)) {
+            Column(modifier = Modifier.padding(top = 14.dp)) {
                 Text(
                     text = person.name,
                     style = MaterialTheme.typography.headlineSmall.copy(
@@ -982,17 +951,20 @@ private fun CastDetailSkeleton(personName: String) {
             modifier = Modifier.width(SidebarWidth),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(92.dp).clip(RoundedCornerShape(20.dp)).background(shimmerBrush))
-                Text(
-                    text = personName,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = NuvioTheme.colors.TextPrimary,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(shimmerBrush)
+            )
+            Text(
+                text = personName,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = NuvioTheme.colors.TextPrimary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
             Box(modifier = Modifier.fillMaxWidth().height(90.dp).clip(PanelShape).background(shimmerBrush))
             Box(modifier = Modifier.fillMaxWidth().height(220.dp).clip(PanelShape).background(shimmerBrush))
         }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.domain.model.MetaCastMember
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal enum class XRayStatus {
@@ -69,7 +70,19 @@ internal fun rememberXRayState(
         }
         status = XRayStatus.SCANNING
         status = try {
-            val frame = captureVideoFrame(videoView())
+            // Right as the pause screen appears, the surface can still be mid-transition (the
+            // decoder settling on the frozen frame, or the view briefly resized), so an
+            // immediate capture can come back empty even though a frame is there a moment
+            // later. Give it a beat, then retry a couple of times before giving up — this is
+            // the main reason X-Ray would silently fall back to the generic episode cast.
+            delay(150)
+            var frame = captureVideoFrame(videoView())
+            var attempt = 0
+            while (frame == null && attempt < 2) {
+                delay(120)
+                frame = captureVideoFrame(videoView())
+                attempt++
+            }
             inScene = if (frame == null) emptyList() else XRayFaceMatcher.match(context, frame, people)
             if (inScene.isEmpty()) XRayStatus.EPISODE_CAST else XRayStatus.IN_SCENE
         } catch (e: CancellationException) {

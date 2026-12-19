@@ -389,12 +389,16 @@ private fun CastChip(
                     }
                 }
             }
-            Column(modifier = Modifier.widthIn(max = 160.dp)) {
+            // No max width here: this chip sits in a horizontally scrolling row, so a longer
+            // name or character can just take more space instead of being cut off. The ellipsis
+            // below is only a safety net for pathologically long text.
+            Column(modifier = Modifier.widthIn(max = 260.dp)) {
                 Text(
                     text = member.name,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (detailed && !member.character.isNullOrBlank()) {
@@ -403,6 +407,7 @@ private fun CastChip(
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.65f),
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
